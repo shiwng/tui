@@ -23,7 +23,7 @@ function harness(view: (frame: Frame) => void) {
   const app = createTestApp({
     columns: 24,
     rows: 4,
-    view: (frame) => view(frame, keys),
+    view,
     keys: (key) => {
       keys.push(key.name === "char" ? (key.text === " " ? "space" : key.text) : key.name)
       return true

@@ -3,6 +3,8 @@ import type { StyleInput, Styles } from "../cells/style.ts"
 import type { AgentEntry } from "../primitive/primitive.ts"
 import type { Key } from "../terminal/keys.ts"
 import type { PixelSize } from "../terminal/terminal.ts"
+import { defaultGlyphs, type Glyphs } from "./glyphs.ts"
+import { defaultSpacing, type Spacing } from "./spacing.ts"
 import { defaultTheme, type Theme } from "./theme.ts"
 
 /**
@@ -50,6 +52,10 @@ interface Region {
   /** The part that takes the focus when it's clicked: this one, or the part it's drawn in. */
   owner: string
   trapped: boolean
+  /** Whether the part is disabled: it takes no clicks, and no wheel report. */
+  disabled: boolean
+  /** The part's own keys, for a wheel turned into arrows under it. */
+  keys: ((key: Key) => boolean) | null
   /** An item's action, as Enter on it. */
   press: ((key: Key) => void) | null
   /** The part's own mouse handling; true when it took the event. */
@@ -67,6 +73,10 @@ interface Frame {
   styles: Styles
   /** What components draw with: the app's `theme`. */
   theme: Theme
+  /** The glyphs components draw with: the app's, or `defaultGlyphs`. */
+  glyphs: Glyphs
+  /** The spacing components draw with: the app's, or `defaultSpacing`. */
+  spacing: Spacing
   /** The whole screen. */
   rect: Rect
   /**
@@ -116,8 +126,8 @@ interface Frame {
   graphicsOut: Uint8Array[]
   /**
    * Whether the app wants the mouse captured now. It starts from the app's `mouse` option; set
-   * it while drawing to switch capture after the frame. Off, the terminal takes the mouse back,
-   * so its own selection works with its usual modifier key.
+   * it while drawing to switch capture after the frame. Off, the terminal's own selection works
+   * with a plain drag, and the wheel arrives as arrow keys for the focused part.
    */
   mouse: boolean
   /** @internal Rows a wheel report scrolls a view, from the app's `wheelRows`. */
@@ -126,6 +136,10 @@ interface Frame {
   regions: Region[]
   /** @internal The focusable part being drawn, which an item inside it gives the focus to. */
   owner: string
+  /** @internal Whether a part around the one being drawn is disabled. */
+  blocked: boolean
+  /** @internal The nearest part's keys below the one being drawn. */
+  keysHandler: ((key: Key) => boolean) | null
   /** @internal */
   focusables: Focusable[]
   /** @internal */
@@ -173,11 +187,15 @@ function createFrame(
   styles: Styles,
   redraw: () => void,
   theme: Theme = defaultTheme,
+  glyphs: Glyphs = defaultGlyphs,
+  spacing: Spacing = defaultSpacing,
 ): Frame {
   return {
     cells,
     styles,
     theme,
+    glyphs,
+    spacing,
     rect: { x: 0, y: 0, columns: cells.columns, rows: cells.rows },
     cellSize: null,
     pixelSize: null,
@@ -196,6 +214,8 @@ function createFrame(
     wheelRows: 3,
     regions: [],
     owner: "",
+    blocked: false,
+    keysHandler: null,
     focusables: [],
     focused: "",
     serial: serials++,
@@ -532,18 +552,12 @@ function inset(rect: Rect, padding: number | readonly [number, number]) {
 }
 
 /**
- * A rect of `columns` by `rows` centered in another: where a dialog goes.
+ * A rect of `columns` by `rows` centered in another: where a dialog goes. Sizes are floored and
+ * clipped to the rect, and stay at zero or above, as `align` does.
  * @experimental
  */
 function center(rect: Rect, columns: number, rows: number) {
-  const width = Math.min(columns, rect.columns)
-  const height = Math.min(rows, rect.rows)
-  return {
-    x: rect.x + Math.floor((rect.columns - width) / 2),
-    y: rect.y + Math.floor((rect.rows - height) / 2),
-    columns: width,
-    rows: height,
-  }
+  return align(rect, { width: columns, height: rows, horizontal: "center", vertical: "center" })
 }
 
 export {

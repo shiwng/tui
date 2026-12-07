@@ -77,10 +77,11 @@ const folders: readonly Color[] = ["#22344a", "#2a3f58", "#1d2c40", "#314a66"]
 const documents: readonly Color[] = ["#262c34", "#2d343d", "#21262d", "#343c46"]
 const chosen = "#1f6feb"
 
+// Ctrl keys, so a name that starts with one of their letters doesn't take it as typeahead.
 const keymap = createKeymap([
-  { keys: "s", action: "sort", description: "sort" },
-  { keys: "r", action: "scan", description: "scan again" },
-  { keys: "q", action: "quit", description: "quit" },
+  { keys: "ctrl+s", action: "sort", description: "sort" },
+  { keys: "ctrl+r", action: "scan", description: "scan again" },
+  { keys: "ctrl+q", action: "quit", description: "quit" },
 ])
 
 const hints: readonly KeyHelpEntry[] = [
@@ -311,6 +312,12 @@ function squarify(list: readonly Entry[], total: number, area: Rect, depth: numb
   const scale = (width * height) / total
   let from = 0
   while (from < list.length && width > 0 && height > 0) {
+    const head = list[from]
+    // An entry with no bytes draws nothing, and must not stop the ones after it.
+    if (!head || head.size <= 0) {
+      from++
+      continue
+    }
     const short = Math.min(width, height)
     let sum = 0
     let worst = Number.POSITIVE_INFINITY
@@ -643,6 +650,10 @@ function keys(key: Key) {
   } else if (action === "scan") {
     scan()
   } else if (action === "quit") {
+    if (timer !== null) {
+      clearTimeout(timer)
+      timer = null
+    }
     app.stop()
   } else {
     return false

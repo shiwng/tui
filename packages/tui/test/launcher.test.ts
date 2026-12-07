@@ -74,7 +74,7 @@ test("the launcher shows groups, a detail pane, and where the selection is", () 
   const { examples, screen } = mount(120, 50)
   const shown = screen()
   assert.match(shown, /Fast terminal apps in TypeScript/)
-  assert.match(shown, /v\d+\.\d+\.\d+ · 43 examples/)
+  assert.match(shown, /v\d+\.\d+\.\d+ · 44 examples/)
   assert.match(shown, /GRAPHICS/)
   assert.match(shown, /DASHBOARDS/)
   // The placeholder starts past the caret's cell, so the caret covers none of its letters.
@@ -89,27 +89,27 @@ test("the launcher shows groups, a detail pane, and where the selection is", () 
   // What the example imports from the library, with what every example imports last.
   assert.match(shown, /Uses drawMeter, drawShader, drawSparkline, rgb, matchesShortcut,/)
   assert.match(shown, /↑↓ browse +enter run +esc quit/)
-  assert.match(shown, /1\/43/)
+  assert.match(shown, /1\/44/)
 })
 
 test("arrows, Page Down, Home and End move the selection", () => {
   const { app, examples, launcher, screen } = mount(120, 30)
   app.press("down")
   app.press("down")
-  assert.match(screen(), /3\/43/)
+  assert.match(screen(), /3\/44/)
   app.press("up")
-  assert.match(screen(), /2\/43/)
+  assert.match(screen(), /2\/44/)
   app.press("end")
-  assert.match(screen(), /43\/43/)
+  assert.match(screen(), /44\/44/)
   const last = examples.at(-1)
   assert.ok(last)
   assert.ok(screen().includes(`npx tui ${last.name}`))
   app.press("home")
   app.press("pagedown")
-  assert.doesNotMatch(screen(), / 1\/43/)
+  assert.doesNotMatch(screen(), / 1\/44/)
   app.press("home")
   app.press("up")
-  assert.match(screen(), /1\/43/)
+  assert.match(screen(), /1\/44/)
   app.press("enter")
   assert.equal(launcher.result(), examples[0]?.name)
 })
@@ -120,7 +120,7 @@ test("the list scrolls to keep the selection and its group's name on the screen"
     app.press("down")
   }
   const shown = screen()
-  assert.match(shown, /10\/43/)
+  assert.match(shown, /10\/44/)
   assert.match(shown, /Dashboard +A live dashboard/)
   assert.match(shown, /DASHBOARDS/)
   app.press("end")
@@ -198,7 +198,7 @@ test("a narrow terminal gets one column with no detail pane", () => {
   assert.doesNotMatch(shown, /npx tui/)
   assert.match(shown, /^ {2}Fast terminal apps in TypeScript,$/m)
   assert.match(shown, /^ {2}compiled to native with scriptc$/m)
-  assert.match(shown, /1\/43/)
+  assert.match(shown, /1\/44/)
   app.press("down")
   app.press("enter")
   assert.equal(launcher.result(), exampleList()[1]?.name)
@@ -206,7 +206,7 @@ test("a narrow terminal gets one column with no detail pane", () => {
 
 test("a short terminal drops the wordmark, then the filter line and the footer", () => {
   const short = mount(100, 16)
-  assert.match(short.screen(), /^ {2}tui +v\d+\.\d+\.\d+ · 43 examples/)
+  assert.match(short.screen(), /^ {2}tui +v\d+\.\d+\.\d+ · 44 examples/)
   assert.doesNotMatch(short.screen(), /[▀▄█]/)
   assert.match(short.screen(), /Type to filter/)
   const tiny = mount(40, 5)
@@ -287,7 +287,7 @@ test("the wordmark is Geist Pixel's letters where there are rows for them", () =
   // The tagline and the version are under it, starting at its left edge.
   assert.match(lines[12] ?? "", /^ {2}Fast terminal apps in TypeScript,/)
   assert.match(lines[13] ?? "", /^ {2}compiled to native with scriptc/)
-  assert.match(lines[14] ?? "", /^ {2}v\d+\.\d+\.\d+ · 43 examples/)
+  assert.match(lines[14] ?? "", /^ {2}v\d+\.\d+\.\d+ · 44 examples/)
   // The right column starts at the top of the screen, beside the wordmark.
   assert.match(lines[1] ?? "", /██ +Earth$/)
   const small = mount(100, 30).app.screen()
@@ -361,7 +361,7 @@ test("the wheel scrolls the list and leaves the selection where it is", () => {
   // Three rows up: the group's name and two examples are off the top.
   assert.equal(app.screen()[first]?.trim().startsWith("Fluid"), true)
   assert.doesNotMatch(screen(), /GRAPHICS/)
-  assert.match(screen(), /1\/43/)
+  assert.match(screen(), /1\/44/)
   assert.ok(screen().includes("npx tui earth"))
   // It stops at the list's end, and at its start.
   for (let turn = 0; turn < 200; turn++) {
@@ -385,7 +385,7 @@ test("the wheel scrolls the list and leaves the selection where it is", () => {
   }
   assert.doesNotMatch(screen(), /Earth +A lit Earth/)
   app.press("down")
-  assert.match(screen(), /2\/43/)
+  assert.match(screen(), /2\/44/)
   assert.match(screen(), /▌ Fireworks/)
 })
 
@@ -395,7 +395,7 @@ test("a click selects a row, and a second click soon after runs it", () => {
   const lines = app.screen()
   const fluid = rowWith(lines, "Fluid  ")
   app.click(20, fluid)
-  assert.match(screen(), /3\/43/)
+  assert.match(screen(), /3\/44/)
   assert.match(screen(), /▌ Fluid/)
   assert.equal(launcher.result(), undefined)
   // A second click long after the first is a click of its own.
@@ -411,7 +411,7 @@ test("a click selects a row, and a second click soon after runs it", () => {
   app.click(5, rowWith(lines, "GRAPHICS"))
   app.click(80, fluid)
   app.click(5, 29)
-  assert.match(screen(), /4\/43/)
+  assert.match(screen(), /4\/44/)
   assert.equal(launcher.result(), undefined)
   app.click(5, fluid + 1)
   now += 150
@@ -428,7 +428,7 @@ test("a click selects the row the wheel scrolled to", () => {
   const row = rowWith(app.screen(), "Graph  ")
   app.click(4, row)
   assert.match(screen(), /▌ Graph/)
-  assert.match(screen(), /11\/43/)
+  assert.match(screen(), /11\/44/)
   // The list stays where the wheel left it.
   assert.equal(rowWith(app.screen(), "Graph  "), row)
 })
@@ -452,7 +452,7 @@ test("the launcher fits each size, and a resize while it runs", () => {
     const shown = lines.join("\n")
     // The selection is kept and on the screen, with its mark.
     assert.match(shown, /▌ Fluid +Ink in a fluid, stirred/, `${columns}x${rows}`)
-    assert.match(shown, /3\/43/, `${columns}x${rows}`)
+    assert.match(shown, /3\/44/, `${columns}x${rows}`)
     // Two panes from 96 columns, one below; the wordmark only where there are rows for it.
     assert.equal(shown.includes("npx tui fluid"), columns >= 96, `${columns}x${rows}`)
     assert.equal(/[▀▄█]/.test(lines.slice(0, 6).join("")), rows >= 20, `${columns}x${rows}`)

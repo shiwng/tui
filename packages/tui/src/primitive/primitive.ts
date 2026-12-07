@@ -453,12 +453,12 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
     core.drawn = []
     core.presses.clear()
     const theme = mergeThemes(frame.theme, props.theme)
-    const surface = surfaceOf(theme, frame.tint)?.bg
-    const raised =
-      definition.raised === true && surface !== undefined && props.style?.bg === undefined
-    if (raised) {
-      // The parts draw with the surface as the instance's background; the app's props stay its.
-      props = { ...props, style: mergeStyles(props.style ?? NO_STYLE, { bg: surface }) }
+    const surface = surfaceOf(theme, frame.tint)
+    const raised = definition.raised === true && surface !== null && props.style?.bg === undefined
+    if (raised && surface !== null) {
+      // The parts draw with the surface under the app's own style, so its foreground and text
+      // attributes reach them too.
+      props = { ...props, style: mergeStyles(surface, props.style ?? NO_STYLE) }
     }
     const root: Part<State, Api, Props> = {
       frame,

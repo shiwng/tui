@@ -180,7 +180,8 @@ function surfaceFor(background: string): StyleInput {
 
 /**
  * A row's style while its list doesn't have the focus: on the surface when it's the row the
- * keys will come back to, in a theme with a surface and an instance with no background.
+ * keys will come back to, in a theme with a surface and an instance with no background. The
+ * row's own style stays over the surface's.
  */
 function resting(
   theme: Theme,
@@ -189,7 +190,7 @@ function resting(
   instance: StyleInput | undefined,
 ) {
   const surface = surfaceOf(theme, tint)
-  return surface !== null && instance?.bg === undefined ? mergeStyles(style, surface) : style
+  return surface !== null && instance?.bg === undefined ? mergeStyles(surface, style) : style
 }
 
 /**

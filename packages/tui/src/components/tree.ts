@@ -167,6 +167,8 @@ function createTree() {
       let cachedRows: readonly TreeRow[] = []
       let cachedValues: readonly string[] = []
       let cachedByValue = new Map<string, TreeRow>()
+      let cachedParentGeneration = -1
+      let cachedParents = new Map<string, string>()
       function items() {
         return context.props().items ?? NO_ITEMS
       }
@@ -222,31 +224,43 @@ function createTree() {
         }
         return undefined
       }
+      /**
+       * Each node's parent, from a walk of the whole tree. Built once for the frame that needs
+       * it, so a redraw stays linear in the tree rather than in the rows times the tree.
+       */
+      function parents() {
+        const generation = context.generation()
+        if (generation !== cachedParentGeneration) {
+          cachedParentGeneration = generation
+          const map = new Map<string, string>()
+          const pending = [...items()]
+          const seen = new Set<TreeItem>()
+          while (pending.length) {
+            const item = pending.pop()
+            if (!item || seen.has(item)) {
+              continue
+            }
+            seen.add(item)
+            for (const child of item.children ?? NO_ITEMS) {
+              if (!map.has(child.value)) {
+                map.set(child.value, item.value)
+              }
+              pending.push(child)
+            }
+          }
+          cachedParents = map
+        }
+        return cachedParents
+      }
       /** The nearest node above `value` that is a visible row, or `""` when there is none. */
       function visibleAbove(value: string) {
-        // Each node's parent, from a walk of the whole tree.
-        const parents = new Map<string, string>()
-        const pending = [...items()]
-        const seen = new Set<TreeItem>()
-        while (pending.length) {
-          const item = pending.pop()
-          if (!item || seen.has(item)) {
-            continue
-          }
-          seen.add(item)
-          for (const child of item.children ?? NO_ITEMS) {
-            if (!parents.has(child.value)) {
-              parents.set(child.value, item.value)
-            }
-            pending.push(child)
-          }
-        }
-        let above = parents.get(value)
-        for (let steps = 0; above !== undefined && steps < parents.size; steps++) {
+        const up = parents()
+        let above = up.get(value)
+        for (let steps = 0; above !== undefined && steps < up.size; steps++) {
           if (row(above)) {
             return above
           }
-          above = parents.get(above)
+          above = up.get(above)
         }
         return ""
       }
@@ -256,6 +270,9 @@ function createTree() {
        */
       function current() {
         const chosen = state.highlighted.get()
+        if (chosen === "") {
+          return values()[0] ?? ""
+        }
         if (row(chosen)) {
           return chosen
         }

@@ -621,3 +621,31 @@ test("an agent reads a form's values and can submit it", () => {
   assert.equal(result.ok, true, result.error)
   assert.deepEqual(submitted, [{ name: "Ada", slug: "ada", id: "42" }])
 })
+
+test("a form with focusable: false takes no focus, typing or submissions", () => {
+  const typed: string[] = []
+  const submitted: Record<string, string>[] = []
+  const app = createTestApp({
+    columns: 24,
+    rows: 6,
+    view: (frame: Frame) =>
+      Form.Root(
+        frame,
+        {
+          id: "form",
+          focusable: false,
+          fields: [{ name: "name", label: "Name", defaultValue: "ok" }],
+          onValuesChange: (values) => typed.push(values.name ?? ""),
+          onSubmit: (values) => submitted.push(values),
+        },
+        (root) => Form.Content(root, frame.rect),
+      ),
+  })
+  assert.equal(app.focused(), "")
+  app.press("tab")
+  assert.equal(app.focused(), "")
+  app.type("x")
+  assert.deepEqual(typed, [])
+  app.press("enter")
+  assert.deepEqual(submitted, [])
+})

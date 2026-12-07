@@ -376,6 +376,7 @@ function createForm() {
               maxLength: field.maxLength,
               disabled,
               readOnly: field.readOnly,
+              focusable: content.props.focusable === false ? false : undefined,
               onValueChange: (value: string, details: ChangeDetails) =>
                 content.api.change(field.name, value, details),
               onSubmit: (_value: string, key: Key | null) => content.api.submit(key),

@@ -554,7 +554,11 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
         frame.trapIds.push(focusId)
         const first = options.keysFirst
         if (first) {
-          frame.keysFirst.push((key) => first(key, current))
+          frame.keysFirst.push({
+            trap: focusId,
+            owner: core.id,
+            keys: (key) => first(key, current),
+          })
         }
       }
       const owner = frame.owner

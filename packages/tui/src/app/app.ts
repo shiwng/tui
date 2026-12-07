@@ -782,12 +782,23 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     if (item.mouse) {
       return point(item, item.mouse)
     }
-    // An open dialog's own keys see every key first, its parts' included.
+    // An open dialog's own keys see every key first, its parts' included. Only the innermost
+    // trap-like part answers, so a dialog behind it can't take a key it left.
+    const innermost = frame.trapIds[frame.trapIds.length - 1]
     for (let index = frame.keysFirst.length - 1; index >= 0; index--) {
-      if (frame.keysFirst[index]?.(item)) {
+      const entry = frame.keysFirst[index]
+      if (entry?.trap !== innermost) {
+        continue
+      }
+      // An agent may only reach a dialog's own keys when its step allows that component.
+      if (frame.keysFirstAllowed && !frame.keysFirstAllowed(entry.owner)) {
+        break
+      }
+      if (entry.keys(item)) {
         frame.redraw()
         return APP
       }
+      break
     }
     if ((item.name === "tab" && !item.ctrl && !item.alt) || matchesShortcut(item, "shift+tab")) {
       // A part that takes Tab gets it first, for tab insertion or completion.

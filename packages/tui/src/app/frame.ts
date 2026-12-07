@@ -161,7 +161,12 @@ interface Frame {
   /** @internal The keys of each open dialog, outermost first. */
   traps: ((key: Key) => boolean)[]
   /** @internal The traplike parts that see each key first, outermost first: an open dialog's own keys. */
-  keysFirst: ((key: Key) => boolean)[]
+  keysFirst: { trap: string; owner: string; keys: (key: Key) => boolean }[]
+  /**
+   * @internal While an agent step runs, whether the component that owns a keys-first part may
+   * take a key. Null for the user's own keys.
+   */
+  keysFirstAllowed: ((root: string) => boolean) | null
   /** @internal */
   redraw: () => void
   /**
@@ -225,6 +230,7 @@ function createFrame(
     trapIds: [],
     traps: [],
     keysFirst: [],
+    keysFirstAllowed: null,
     agents: [],
     privateParts: [],
     redraw,

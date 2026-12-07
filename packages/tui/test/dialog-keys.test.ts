@@ -142,3 +142,102 @@ test("an agent presses a key into an open dialog the same way, and its actions s
   assert.equal(closed.ok, true, closed.error)
   assert.deepEqual(closed.changes, [{ ref: "confirm", key: "open", value: false }])
 })
+
+test("only the topmost open dialog's keys see a key", () => {
+  const back: string[] = []
+  const front: string[] = []
+  const typed: string[] = []
+  const closes: string[] = []
+  const app = createTestApp({
+    columns: 24,
+    rows: 8,
+    view: (frame) => {
+      Dialog.Root(
+        frame,
+        {
+          id: "back",
+          defaultOpen: true,
+          keys: (key) => {
+            back.push(key.name)
+            return true
+          },
+        },
+        (root) => Dialog.Content(root, frame.rect),
+      )
+      Dialog.Root(
+        frame,
+        {
+          id: "front",
+          defaultOpen: true,
+          onOpenChange: (open, details) => closes.push(`${open} ${details.reason}`),
+          keys: (key) => {
+            front.push(key.name === "char" ? key.text : key.name)
+            return false
+          },
+        },
+        (root) =>
+          Dialog.Content(root, frame.rect, (content) => {
+            const first = { ...content.rect, rows: 1 }
+            const second = { ...first, y: first.y + 1 }
+            Input.Root(
+              content.frame,
+              { id: "name", onValueChange: (value) => typed.push(value) },
+              (input) => Input.Field(input, first),
+            )
+            Button.Root(content.frame, { id: "next" }, (button) => Button.Content(button, second))
+          }),
+      )
+    },
+  })
+  assert.equal(app.focused(), "name/field")
+  app.press("x")
+  assert.deepEqual(typed, ["x"], "the top dialog's input took the key it left alone")
+  assert.deepEqual(back, [], "the dialog behind saw nothing")
+  app.press("tab")
+  assert.equal(app.focused(), "next/content", "Tab still moves the focus in the top dialog")
+  app.press("escape")
+  assert.deepEqual(closes, ["false escape-key"], "Escape still closes the top dialog")
+  assert.deepEqual(front, ["x", "tab", "escape"])
+  assert.deepEqual(back, [])
+})
+
+test("an agent's policy gates a dialog's own keys as well as its parts", () => {
+  const seen: string[] = []
+  const typed: string[] = []
+  const app = createTestApp({
+    columns: 24,
+    rows: 6,
+    view: (frame) => {
+      Dialog.Root(
+        frame,
+        {
+          id: "dialog",
+          defaultOpen: true,
+          keys: (key) => {
+            seen.push(key.name === "char" ? key.text : key.name)
+            return key.name === "char"
+          },
+        },
+        (root) =>
+          Dialog.Content(root, frame.rect, (content) => {
+            Input.Root(
+              content.frame,
+              { id: "name", onValueChange: (value) => typed.push(value) },
+              (input) => Input.Field(input, inset(content.rect, [1, 1])),
+            )
+          }),
+      )
+    },
+  })
+  const agent = createAgent(app, { allow: (action) => action.ref !== "dialog" })
+  // The input is allowed; the dialog that sees its keys first is not.
+  const typedResult = agent.act({ steps: [{ ref: "name", action: "type", args: ["x"] }] })
+  assert.equal(typedResult.ok, true, typedResult.error)
+  assert.deepEqual(typed, ["x"])
+  assert.deepEqual(seen, [], "the denied dialog's keys did not run")
+  // A press with no ref reaches the focused input without the denied dialog taking it first.
+  const pressed = agent.act({ steps: [{ ref: "", action: "press", args: ["y"] }] })
+  assert.equal(pressed.ok, true, pressed.error)
+  assert.deepEqual(typed, ["x", "xy"])
+  assert.deepEqual(seen, [])
+})

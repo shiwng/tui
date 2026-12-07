@@ -31,7 +31,7 @@ test("an HTML block that holds no text takes no rows", () => {
 })
 
 test("a complete tag on its own line does not interrupt a paragraph", () => {
-  assert.deepEqual(laid("text\n<span>\nmore"), ["text more"])
+  assert.deepEqual(laid("text\n<span>\nmore"), ["text <span> more"])
   assert.deepEqual(laid("text\n<div>x</div>"), ["text", "", "x"])
 })
 
@@ -60,9 +60,10 @@ test("adversarial tags and huge HTML blocks parse in linear time", () => {
   assert.ok(block < 2000, `100k-line block took ${Math.round(block)}ms`)
 })
 
-test("an unpaired tag inside a word is a literal comparison", () => {
+test("an unpaired tag is a literal comparison", () => {
   assert.deepEqual(laid("a<b>c"), ["a<b>c"])
   assert.deepEqual(laid("x<y>z"), ["x<y>z"])
+  assert.deepEqual(laid("a <b> c"), ["a <b> c"])
   assert.deepEqual(laid("<div>a<b>c</div>"), ["a<b>c"])
   assert.deepEqual(laid("<b>bold</b>"), ["bold"])
 })
@@ -73,4 +74,17 @@ test("an autolink keeps an apostrophe in its URL", () => {
 
 test("whitespace around an attribute's equals still starts an HTML block", () => {
   assert.deepEqual(laid('<my-tag class = "x" data-y = "1">\n*text*\n</my-tag>'), ["*text*"])
+})
+
+test("a long run of < is scanned once in a paragraph and an HTML block", () => {
+  const markdown = createMarkdown(createStyles())
+  const run = `a${"<".repeat(64_000)}b`
+  const paragraph = performance.now()
+  markdown.lines(run, 80)
+  const paragraphMs = performance.now() - paragraph
+  assert.ok(paragraphMs < 2500, `paragraph took ${Math.round(paragraphMs)}ms`)
+  const block = performance.now()
+  markdown.lines(`<pre>\n${run}\n</pre>`, 80)
+  const blockMs = performance.now() - block
+  assert.ok(blockMs < 2500, `HTML block took ${Math.round(blockMs)}ms`)
 })

@@ -259,6 +259,18 @@ function closingNames(source: string) {
   }
 }
 
+/** Whether `<` at `index` can start a tag, a comment, a declaration or a processing instruction. */
+function startsTag(source: string, index: number) {
+  const next = source[index + 1] ?? ""
+  if (next === "!" || next === "?") {
+    return true
+  }
+  if (/[A-Za-z]/.test(next)) {
+    return true
+  }
+  return next === "/" && /[A-Za-z]/.test(source[index + 2] ?? "")
+}
+
 /** Whether a tag's inside starts with a tag name, a declaration, or a processing instruction. */
 function isTag(inner: string) {
   return tagName(inner) !== "" || inner.startsWith("!") || inner.startsWith("?")
@@ -267,6 +279,8 @@ function isTag(inner: string) {
 /** The text of a run of HTML: its tags dropped, and each `<br>` a line break. */
 function plainHtml(source: string) {
   const closers = closingNames(source)
+  // No `>` at or after this index means no `<` can be a tag: do not rescan the rest for each.
+  const lastGreater = source.lastIndexOf(">")
   let out = ""
   let index = 0
   while (index < source.length) {
@@ -277,6 +291,11 @@ function plainHtml(source: string) {
     }
     const char = source[index] ?? ""
     if (char !== "<") {
+      out += char
+      index++
+      continue
+    }
+    if (!startsTag(source, index) || index >= lastGreater) {
       out += char
       index++
       continue
@@ -305,8 +324,8 @@ function plainHtml(source: string) {
       closers.has(name)
     ) {
       // A tag this text pairs with, or one that needs no pair: drop it.
-    } else if (index > 0 && /[A-Za-z0-9]/.test(source[index - 1] ?? "")) {
-      // An unpaired tag inside a word is a literal comparison, as in `a<b>c`.
+    } else {
+      // An unpaired opening tag is literal text, as in `a <b> c` or `a<b>c`.
       out += source.slice(index, close + 1)
     }
     index = close + 1
@@ -324,6 +343,7 @@ function isAlphanumeric(char: string) {
  */
 function inline(source: string, flags: number, out: Piece[]) {
   const closers = closingNames(source)
+  const lastGreater = source.lastIndexOf(">")
   let plain = ""
   const flush = () => {
     if (plain) {
@@ -433,6 +453,11 @@ function inline(source: string, flags: number, out: Piece[]) {
           continue
         }
       }
+      if (!startsTag(source, index) || index >= lastGreater) {
+        plain += char
+        index++
+        continue
+      }
       // An autolink runs to the first `>`, so an apostrophe in its URL is not a quote.
       const plainEnd = source.indexOf(">", index + 1)
       const candidate = plainEnd > 0 ? source.slice(index + 1, plainEnd) : ""
@@ -459,8 +484,8 @@ function inline(source: string, flags: number, out: Piece[]) {
             closers.has(name)
           ) {
             // A tag this text pairs with, or one that needs no pair: drop it.
-          } else if (index > 0 && /[A-Za-z0-9]/.test(source[index - 1] ?? "")) {
-            // An unpaired tag inside a word is a literal comparison, as in `a<b>c`.
+          } else {
+            // An unpaired opening tag is literal text, as in `a <b> c` or `a<b>c`.
             plain += source.slice(index, end + 1)
           }
           index = end + 1

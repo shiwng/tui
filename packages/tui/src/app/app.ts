@@ -35,7 +35,9 @@ import {
 import type { AgentApp } from "../agent/agent.ts"
 import { takeControlledChange } from "../primitive/primitive.ts"
 import { createFrame, type Focusable, type Frame } from "./frame.ts"
-import { defaultTheme, type Theme } from "./theme.ts"
+import { defaultGlyphs, type Glyphs, mergeGlyphs } from "./glyphs.ts"
+import { defaultSpacing, mergeSpacing, type Spacing } from "./spacing.ts"
+import { backgroundFrom, defaultTheme, surfaceFor, type Theme } from "./theme.ts"
 
 /**
  * What lets AI agents use an app: `agentServer` from `tui/agent` makes one.
@@ -62,6 +64,10 @@ interface AppOptions {
   colors?: ColorDepth
   /** The styles components draw with; `defaultTheme` when it isn't given. */
   theme?: Theme
+  /** The glyphs components draw with, over `defaultGlyphs`: only the ones the app changes. */
+  glyphs?: Partial<Glyphs>
+  /** The spacing components draw with, over `defaultSpacing`: only what the app changes. */
+  spacing?: Partial<Spacing>
   /**
    * Draws inline in this many rows below the cursor, under what the terminal already shows,
    * instead of on the alternate screen: a command's prompt or progress. Its last frame stays when
@@ -81,15 +87,25 @@ interface AppOptions {
    */
   heldKeys?: boolean
   /**
-   * Takes the mouse, on the alternate screen: a click focuses the part under it and presses an
-   * item, and `frame.pointer` follows it. The wheel scrolls the nearest scrollable part under it
+   * How much of the mouse the app takes on the alternate screen.
+   *
+   * `true` takes all of it: a click focuses the part under it and presses an item, and
+   * `frame.pointer` follows the pointer. The wheel scrolls the nearest scrollable part under it
    * (a `ScrollArea`, `Listbox`, `Table` or `Tree`), without moving the focus or the selection, and
    * bubbles to the scrollable part around it when it's at an end. What no part takes goes to
-   * `keys`, as a `mouse` key. With `{ motion: false }`, only clicks and the wheel are reported;
-   * pointer moves and drags don't arrive. Either way the terminal captures the mouse, so
-   * selecting text needs its override key: Shift in most terminals, Option in iTerm2. With
-   * `true`, moves and drags arrive too, for hover and drag handling. A view can change capture
-   * while it runs by setting `frame.mouse`.
+   * `keys`, as a `mouse` key.
+   *
+   * `{ motion: false }` takes clicks and the wheel only; pointer moves and drags don't arrive.
+   * Selecting text needs the terminal's override key: Shift in most terminals, Option in iTerm2
+   * and Terminal.app.
+   *
+   * `false`, the default, keeps the terminal's own selection on a plain drag and leaves alternate
+   * scroll on: the wheel arrives as Up/Down (and Left/Right) arrow keys, so the focused part
+   * scrolls or moves its highlight. The terminal reports no pointer position, so the part with
+   * the focus moves, not the part under the pointer. xterm, Ghostty, iTerm2, kitty, and WezTerm
+   * provide this; Terminal.app has a profile setting, Scroll alternate screen, instead.
+   *
+   * A view can change capture while it runs by setting `frame.mouse`.
    */
   mouse?: boolean | MouseOptions
   /**
@@ -98,9 +114,16 @@ interface AppOptions {
    */
   wheelRows?: number
   /**
-   * Turns the wheel into the arrow keys for every part, as earlier versions did: over a `Listbox`
-   * it moves the highlight. Parts can also opt in with their own `wheelAsArrows`. False unless
-   * set.
+   * Whether fields, buttons and resting rows are drawn on a surface, a tint of the terminal's
+   * background, once the terminal says what that is. They are unless this is false. A theme
+   * that sets `surface` itself is left alone either way.
+   */
+  surfaces?: boolean
+  /**
+   * Turns wheel reports into the arrow keys for every part, as earlier versions did: over a
+   * `Listbox` it moves the highlight. Parts can also opt in with their own `wheelAsArrows`.
+   * False unless set. With the mouse off (`false`), the terminal already sends the wheel as arrow
+   * keys, so this changes nothing there.
    */
   wheelAsArrows?: boolean
   /**
@@ -238,6 +261,8 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       scheduled?.()
     },
     options.theme ?? defaultTheme,
+    mergeGlyphs(defaultGlyphs, options.glyphs),
+    mergeSpacing(defaultSpacing, options.spacing),
   )
 
   frame.animate = () => {
@@ -515,11 +540,14 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     frame.cursor = null
     frame.trapDepth = 0
     frame.traps.length = 0
+    frame.keysFirst.length = 0
     frame.trapIds.length = 0
     frame.agents.length = 0
     frame.privateParts.length = 0
     frame.regions.length = 0
     frame.owner = ""
+    frame.blocked = false
+    frame.keysHandler = null
     frame.animating = false
     const before = frame.focused
     const trapsBefore = openTraps
@@ -682,6 +710,21 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     options.mouse === true || (typeof options.mouse === "object" && options.mouse !== null)
   frame.wheelRows = positive(options.wheelRows, 3)
 
+  // A surface is a color of its own, so it needs a terminal that shows every color.
+  const surfaces =
+    options.surfaces !== false && (options.colors ?? colorDepthOf(process.env)) === "truecolor"
+  /** Takes the terminal's background, and the tint an `"auto"` surface is drawn in from it. */
+  function setBackground(background: string | null) {
+    if (background === null || background === frame.background) {
+      return
+    }
+    frame.background = background
+    if (surfaces) {
+      frame.tint = surfaceFor(background)
+    }
+    frame.redraw()
+  }
+
   /** A mouse key: to the part under it, from the top, then the app's keys. */
   function point(item: Key, mouse: Mouse) {
     frame.pointer.x = mouse.x
@@ -696,8 +739,7 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
         if (!region || (trapping && !region.trapped) || !inside(region.rect, mouse.x, mouse.y)) {
           continue
         }
-        const owner = region.owner ? targetOf(region.owner) : undefined
-        if (owner?.disabled) {
+        if (region.disabled) {
           continue
         }
         if (region.wheel?.(item) || region.mouse?.(item)) {
@@ -717,22 +759,28 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
         continue
       }
       const click = mouse.action === "press" && mouse.button === "left"
-      const owner = region.owner ? targetOf(region.owner) : undefined
-      if (click && region.owner && !owner?.disabled) {
+      if (click && region.owner && !region.disabled) {
         focus(region.owner, "click")
       }
-      if (!owner?.disabled && region.mouse?.(item)) {
+      if (!region.disabled && region.mouse?.(item)) {
         frame.redraw()
         return COMPONENT
       }
-      if (click && !owner?.disabled && (region.owner || region.press)) {
+      if (click && !region.disabled && (region.owner || region.press)) {
         region.press?.(item)
         frame.redraw()
         return COMPONENT
       }
       const arrow = ARROWS[mouse.action]
-      if (arrow && region.owner && !owner?.disabled) {
-        if (owner?.keys(arrowKey(arrow))) {
+      if (arrow && !region.disabled) {
+        const owner = region.owner ? targetOf(region.owner) : undefined
+        // The part under the pointer first, focused or not, then the part it is drawn in. A
+        // focusable part's region and its owner share one handler, so it runs once.
+        if (region.keys?.(arrowKey(arrow))) {
+          frame.redraw()
+          return COMPONENT
+        }
+        if (owner && owner.keys !== region.keys && owner.keys(arrowKey(arrow))) {
           frame.redraw()
           return COMPONENT
         }
@@ -749,11 +797,41 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
   }
 
   function route(item: Key) {
+    if (item.name === "reply") {
+      // The terminal's background: kept, and passed on for an app that asked for its own use.
+      setBackground(backgroundFrom(item.text))
+    }
     if (track(item)) {
       return UNHANDLED
     }
     if (item.mouse) {
       return point(item, item.mouse)
+    }
+    // An open dialog's own keys see every key first, its parts' included. Only the innermost
+    // trap-like part answers, so a dialog behind it can't take a key it left.
+    const innermost = frame.trapIds[frame.trapIds.length - 1]
+    for (let index = frame.keysFirst.length - 1; index >= 0; index--) {
+      const entry = frame.keysFirst[index]
+      if (entry?.trap !== innermost) {
+        continue
+      }
+      // An agent may only reach a dialog's own keys when its step allows that component.
+      if (frame.keysFirstAllowed && !frame.keysFirstAllowed(entry.owner)) {
+        break
+      }
+      if (entry.keys(item)) {
+        frame.redraw()
+        return APP
+      }
+      break
+    }
+    // A dialog's keys can move the focus while forwarding a key. The agent step's policy must
+    // allow the part that would take it now, not only the focus deliver() started with.
+    if (frame.keysFirstAllowed) {
+      const current = frame.focusables.find((candidate) => candidate.id === frame.focused)
+      if (current && !frame.keysFirstAllowed(current.root)) {
+        return UNHANDLED
+      }
     }
     if ((item.name === "tab" && !item.ctrl && !item.alt) || matchesShortcut(item, "shift+tab")) {
       // A part that takes Tab gets it first, for tab insertion or completion.
@@ -784,7 +862,12 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     }
     const trap = frame.traps[frame.traps.length - 1]
     if (trap) {
-      if (trap(item)) {
+      // The trap's own keys, such as Escape closing a dialog, belong to a component the agent's
+      // step must allow, like its keys-first handler.
+      const trapId = frame.trapIds[frame.trapIds.length - 1] ?? ""
+      const owner = trapId.slice(0, trapId.lastIndexOf("/"))
+      const allowed = !frame.keysFirstAllowed || (owner !== "" && frame.keysFirstAllowed(owner))
+      if (allowed && trap(item)) {
         frame.redraw()
         return APP
       }
@@ -851,6 +934,8 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
   return {
     frame,
     styles,
+    surfaces,
+    setBackground,
     draw,
     key,
     keys,
@@ -1169,6 +1254,11 @@ function runApp(options: AppOptions) {
     },
   })
   paint()
+  // The answer comes as a key, whenever it comes: nothing waits for it. The Linux console
+  // shows the question instead of answering it.
+  if (loop.surfaces && process.env.TERM !== "linux") {
+    terminal.askBackground()
+  }
   if (interval) {
     due = clock()
     tick()
@@ -1225,6 +1315,8 @@ function createTestApp(
     rows?: number
     /** Draws images as a terminal with the kitty graphics protocol would get them. */
     graphics?: boolean
+    /** The terminal's background as `#rrggbb`, as a terminal that says what it is would. */
+    background?: string
     /** How long a partial escape sequence is held: `escapeDelay` and `sequenceDelay` in ms. */
     keyDelays?: KeyReaderOptions
     /** One cell's size in device pixels, as the terminal would report it. */
@@ -1266,6 +1358,7 @@ function createTestApp(
     copied.push(value)
   }
   loop.frame.graphics = options.graphics ?? false
+  loop.setBackground(options.background ?? null)
   loop.draw()
 
   function settle() {

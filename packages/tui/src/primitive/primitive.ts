@@ -1,8 +1,10 @@
 import type { Rect } from "../cells/cells.ts"
 import type { StyleInput } from "../cells/style.ts"
-import type { FocusDetails, Frame } from "../app/frame.ts"
-import { instanceStyle, mergeThemes, type Theme } from "../app/theme.ts"
+import { type FocusDetails, type Frame, paint } from "../app/frame.ts"
+import { instanceStyle, mergeStyles, mergeThemes, surfaceOf, type Theme } from "../app/theme.ts"
 import type { Key } from "../terminal/keys.ts"
+import { type Glyphs, mergeGlyphs } from "../app/glyphs.ts"
+import { mergeSpacing, type Spacing } from "../app/spacing.ts"
 
 /**
  * How a change was caused: a key, a paste, the program, or an agent through `tui/agent`.
@@ -45,15 +47,22 @@ interface AgentEntry {
   describe: () => AgentDescription
 }
 
-// The changes the agent's current step makes, while it runs one.
-let agentChanges: AgentChange[] | null = null
+// The changes the agent's current step makes, while it runs one, and the ones whose component
+// was secret when it changed: a component can hide itself in its change callback before the
+// agent looks its ref up again.
+interface AgentChanges {
+  changes: AgentChange[]
+  secrets: Set<AgentChange>
+}
+
+let agentChanges: AgentChanges | null = null
 
 /** @internal Runs `step` as the agent: its changes report the source `"agent"` and are listed. */
 function runAsAgent(step: () => string) {
-  const changes: AgentChange[] = []
-  agentChanges = changes
+  const run: AgentChanges = { changes: [], secrets: new Set<AgentChange>() }
+  agentChanges = run
   try {
-    return { error: step(), changes }
+    return { error: step(), changes: run.changes, secrets: run.secrets }
   } finally {
     agentChanges = null
   }
@@ -177,7 +186,13 @@ function controllable<Props, T extends AgentValue>(
     } else if (given !== value) {
       controlledChanged = true
     }
-    agentChanges?.push({ ref: context.id, key: name, value })
+    if (agentChanges) {
+      const change: AgentChange = { ref: context.id, key: name, value }
+      agentChanges.changes.push(change)
+      if ((context.props() as RootProps).agent === "secret") {
+        agentChanges.secrets.add(change)
+      }
+    }
     context.redraw()
     return true
   }
@@ -196,8 +211,17 @@ interface Part<State, Api, Props> {
   props: Props
   /** The theme it draws with: the app's, with the root's `theme` prop over it. */
   theme: Theme
+  /** The glyphs it draws with: the app's, with the root's `glyphs` prop over them. */
+  glyphs: Glyphs
+  /** The spacing it draws with: the app's, with the root's `spacing` prop over it. */
+  spacing: Spacing
   /** The style its part gives it now, with the root's `style` over it, as an id for `text`. */
   style: number
+  /**
+   * Whether it's drawn on the theme's `surface`: a raised component, in an app that has one,
+   * with no background of its own.
+   */
+  raised: boolean
   /** Whether it has the focus. */
   focused: boolean
   /** Whether a part of the same component has it: an item of the list that has the focus. */
@@ -218,6 +242,11 @@ interface PartOptions<State, Api, Props> {
   focusable?: boolean
   /** Its keys: while it's focused, or while it's an open dialog. True when it handled one. */
   keys?: (key: Key, part: Part<State, Api, Props>) => boolean
+  /**
+   * While it's an open trap, sees each key before the focused part, Tab included. True when it
+   * handled one. Unlike `keys`, it hears keys a part inside it would take too.
+   */
+  keysFirst?: (key: Key, part: Part<State, Api, Props>) => boolean
   /** Its style. */
   style?: (part: Part<State, Api, Props>) => StyleInput
   /** Whether it's drawn. */
@@ -236,6 +265,8 @@ interface PartOptions<State, Api, Props> {
   wheel?: (key: Key, part: Part<State, Api, Props>) => boolean
   /** While it's drawn, only parts inside it take keys: a dialog. */
   trap?: boolean
+  /** Whether a raised component fills this part's rect with the surface before it draws. */
+  fill?: boolean
   /** What it draws around its body, first: a border. Returns the rect left inside it. */
   decorate?: (part: Part<State, Api, Props>) => Rect
   /** What it draws when it's given no body. */
@@ -271,6 +302,10 @@ interface RootProps {
   agent?: "secret" | "hidden"
   /** Roles to draw this instance with: each one keeps its settings from the app's theme that it doesn't set. */
   theme?: Partial<Theme>
+  /** Glyphs to draw this instance with, over the app's: only the ones it changes. */
+  glyphs?: Partial<Glyphs>
+  /** Spacing to draw this instance with, over the app's: only what it changes. */
+  spacing?: Partial<Spacing>
   /**
    * A style for this instance's content, over the role styles it's drawn with. A background a
    * role sets itself, such as a highlight's, stays over this style's `bg`.
@@ -283,7 +318,15 @@ interface RootProps {
    * with one, in draw order. A negative value leaves it out of Tab order; `focus` still reaches it.
    */
   tabIndex?: number
-  /** Takes no keys and is skipped by Tab and `focus`. */
+  /**
+   * Whether its parts take the focus. False leaves them out of Tab order and `focus`, and they
+   * take no keys, while the wheel under them still scrolls them. True unless set.
+   */
+  focusable?: boolean
+  /**
+   * Takes no keys, is skipped by Tab and `focus`, takes no clicks, and the wheel under it does
+   * nothing. `focusable: false` leaves the wheel working.
+   */
   disabled?: boolean
   /** Called when the focus moves into one of its parts. */
   onFocus?: (details: FocusDetails) => void
@@ -338,6 +381,11 @@ interface Instance<State, Api, Props> {
  */
 function definePrimitive<State, Api, Props extends RootProps, Parts>(definition: {
   name: string
+  /**
+   * Whether it's drawn on the theme's `surface` when there is one: a field or a button. The
+   * surface is then its `style`'s background, unless the instance gives one.
+   */
+  raised?: boolean
   state: (context: PrimitiveContext<Props>) => State
   api: (context: PrimitiveContext<Props>, state: State) => Api
   /** Keys for the whole component, after its focused part's. */
@@ -409,13 +457,24 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
     core.last = core.drawn
     core.drawn = []
     core.presses.clear()
+    const theme = mergeThemes(frame.theme, props.theme)
+    const surface = surfaceOf(theme, frame.tint)
+    const raised = definition.raised === true && surface !== null && props.style?.bg === undefined
+    if (raised && surface !== null) {
+      // The parts draw with the surface under the app's own style, so its foreground and text
+      // attributes reach them too.
+      props = { ...props, style: mergeStyles(surface, props.style ?? NO_STYLE) }
+    }
     const root: Part<State, Api, Props> = {
       frame,
       rect: frame.rect,
       state: instance.state,
       api: instance.api,
       props,
-      theme: mergeThemes(frame.theme, props.theme),
+      theme,
+      raised,
+      glyphs: mergeGlyphs(frame.glyphs, props.glyphs),
+      spacing: mergeSpacing(frame.spacing, props.spacing),
       style: props.style ? frame.styles.style(props.style) : 0,
       focused: false,
       focusWithin: frame.focused.startsWith(`${id}/`),
@@ -442,6 +501,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       const { frame, core } = parent
       const focusId = `${core.id}/${name}`
       const trapped = parent.trapped || options.trap === true
+      const focusable = options.focusable === true && parent.props.focusable !== false
       const current: Part<State, Api, Props> = {
         frame,
         rect,
@@ -449,8 +509,11 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
         api: parent.api,
         props: parent.props,
         theme: parent.theme,
+        raised: parent.raised,
+        glyphs: parent.glyphs,
+        spacing: parent.spacing,
         style: 0,
-        focused: options.focusable === true && frame.focused === focusId,
+        focused: focusable && frame.focused === focusId,
         focusWithin: parent.focusWithin,
         value: item.value,
         label: item.label || item.value,
@@ -482,11 +545,14 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       const root = definition.keys
       const keys = (key: Key) =>
         (own ? own(key, current) : false) || (root ? root(key, current) : false)
-      if (options.focusable) {
-        const disabled =
-          parent.props.disabled === true ||
-          options.disabled === true ||
-          (typeof options.disabled === "function" && options.disabled(current))
+      const disabled =
+        parent.props.disabled === true ||
+        options.disabled === true ||
+        (typeof options.disabled === "function" && options.disabled(current))
+      const blocked = frame.blocked || disabled
+      const parentKeys = frame.keysHandler
+      const ownsKeys = own !== undefined || root !== undefined
+      if (focusable) {
         const acceptsTab =
           options.acceptsTab === true ||
           (typeof options.acceptsTab === "function" && options.acceptsTab(current))
@@ -497,7 +563,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
           trap: frame.trapIds[frame.trapIds.length - 1] ?? "",
           keys,
           tabIndex: parent.props.tabIndex,
-          disabled,
+          disabled: blocked,
           acceptsTab,
           autoFocus: parent.props.autoFocus === true,
           onFocus: parent.props.onFocus,
@@ -508,27 +574,43 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
         frame.trapDepth++
         frame.traps.push(keys)
         frame.trapIds.push(focusId)
+        const first = options.keysFirst
+        if (first) {
+          frame.keysFirst.push({
+            trap: focusId,
+            owner: core.id,
+            keys: (key) => first(key, current),
+          })
+        }
       }
       const owner = frame.owner
       if (frame.mouse) {
         const press = item.value ? options.press : undefined
         const mouse = options.mouse
         const wheel = options.wheel
-        const region = options.focusable ? focusId : owner
+        const region = focusable ? focusId : owner
         if (region || press || mouse || wheel) {
           frame.regions.push({
             rect,
             owner: region,
             trapped,
+            disabled: blocked,
+            keys: ownsKeys ? keys : parentKeys,
             press: press ? (key) => press(current, key) : null,
             mouse: mouse ? (key) => mouse(key, current) : null,
             wheel: wheel ? (key) => wheel(key, current) : null,
           })
         }
       }
-      if (options.focusable) {
+      if (focusable) {
         frame.owner = focusId
       }
+      if (options.fill && current.raised) {
+        paint(frame, rect, parent.props.style ?? NO_STYLE)
+      }
+      const blockedBefore = frame.blocked
+      frame.blocked = blocked
+      frame.keysHandler = ownsKeys ? keys : parentKeys
       if (options.decorate) {
         current.rect = options.decorate(current)
       }
@@ -537,6 +619,8 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       } else if (options.draw) {
         options.draw(current)
       }
+      frame.blocked = blockedBefore
+      frame.keysHandler = parentKeys
       frame.owner = owner
       if (options.trap) {
         frame.trapDepth--

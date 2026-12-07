@@ -114,9 +114,9 @@ runApp({
 | Component       | Parts                     | What it does                              |
 | --------------- | ------------------------- | ----------------------------------------- |
 | `Listbox`       | `Root`, `Content`, `Item` | Picks one item.                           |
-| `CheckboxGroup` | `Root`, `Content`         | Checks any number of items.               |
-| `Tabs`          | `Root`, `List`            | Opens one tab at a time.                  |
-| `Table`         | `Root`, `Content`         | Shows rows and columns and picks a row.   |
+| `CheckboxGroup` | `Root`, `Content`, `Item` | Checks any number of items.               |
+| `Tabs`          | `Root`, `List`, `Item`    | Opens one tab at a time.                  |
+| `Table`         | `Root`, `Content`, `Item` | Shows rows and columns and picks a row.   |
 | `Input`         | `Root`, `Field`           | One line of text, edited like a shell.    |
 | `Textarea`      | `Root`, `Field`           | Wrapped text with a cursor.               |
 | `Dialog`        | `Root`, `Content`         | A box over everything else, traps keys.   |
@@ -185,7 +185,7 @@ A paste arrives as one `paste` key with all of its text, never as separate keys.
 
 ## Mouse
 
-Set `mouse: true` on `runApp`. A click focuses the part under it and presses the item under it. The wheel moves the part under it as the arrow keys do. `frame.pointer` is the cell the mouse was last at, `-1` for both until it moves.
+`mouse` on `runApp` has three modes. `true` takes clicks, moves, drags and the wheel: a click focuses the part under it and presses the item under it, and the wheel moves the part under it. `{ motion: false }` takes clicks and the wheel, without moves and drags. `false`, the default, takes nothing: the terminal's native selection works on a plain drag, and the wheel arrives as Up/Down (and Left/Right) arrow keys, so the focused part scrolls or moves its highlight rather than the part under the pointer. xterm, Ghostty, iTerm2, kitty and WezTerm scroll this way; Terminal.app needs its profile's **Scroll alternate screen** setting. `frame.pointer` is the cell the mouse was last at, `-1` for both until it moves.
 
 Events no part takes arrive in `keys` as `key.name === "mouse"` with `key.mouse`, for example a release or a click on a canvas:
 
@@ -214,7 +214,7 @@ app.click(5, 1)
 console.log(app.screen().join("\n"))
 ```
 
-The mouse is taken only on the alternate screen. An app drawn inline with `rows` never asks for it. While an app has the mouse, most terminals select text only with Shift held.
+The mouse is taken only on the alternate screen. An app drawn inline with `rows` never asks for it. While an app has the mouse (`true` or `{ motion: false }`), most terminals select text only with Shift held; iTerm2 and Terminal.app use Option.
 
 ## Layout and widths
 
@@ -254,8 +254,8 @@ Use `widthOf`, `truncate`, and `wrap` from tui for display width. A wide charact
 
 Paint the screen before anything else. Use three surfaces: `background` for `frame.rect`, `raised` for panels, and `overlay` for dialogs. Use one accent and semantic colors only for status.
 
-- The `Theme` roles are `primary`, `success`, `destructive`, `muted`, `highlight`, `selected`, `code`, `link`, `heading`, `border`, and `match`. There are no surface, warning, or info roles, so define those as `StyleInput` values.
-- Replace `defaultTheme.highlight`'s inverse selection with a background and a readable foreground. Replace `primary` and `code` when the terminal's palette 6 and 3 show as cyan and yellow.
+- The `Theme` roles are `primary`, `success`, `destructive`, `muted`, `highlight`, `selected`, `code`, `link`, `heading`, `border`, and `match`. Fields, buttons and resting rows are drawn on the theme's `surface`, which in `defaultTheme` is `"auto"`: a tint of the terminal's background once the terminal reports it. In an app that paints its own background, set `surface` in the theme to a color that suits it, or pass `surfaces: false`.
+- `defaultTheme.highlight` fills the row with palette color 6. With colors of your own, replace it with a background and a readable foreground. Replace `primary` and `code` when the terminal's palette 6 and 3 show as cyan and yellow.
 - Give one pane most of the screen. Inset the page, put a gap between panes, and leave padding inside a box.
 - Use `drawBox` for groups, `drawMeter` for one bounded value, `drawSparkline` for history, `Table` for aligned rows, and `createCanvas` for pixels.
 - Run the app at 80 by 24 and at a wide size, and read a `createTestApp(...).screen()` snapshot. Change one thing at a time.

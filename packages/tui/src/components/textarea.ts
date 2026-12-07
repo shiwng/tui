@@ -10,7 +10,7 @@ import {
   type RootProps,
 } from "../primitive/primitive.ts"
 import { type Key, matchesShortcut } from "../terminal/keys.ts"
-import { clusterAt, clusterEnd, clusterWidth, widthOf } from "../text/text.ts"
+import { clusterAt, clusterEnd, clusterWidth, isBreakingSpace, widthOf } from "../text/text.ts"
 
 /** @experimental */
 interface TextareaProps extends RootProps {
@@ -59,7 +59,7 @@ function layout(value: string, columns: number) {
       const packed = clusterAt(value, at)
       const end = clusterEnd(packed)
       const width = clusterWidth(packed)
-      const space = value.charCodeAt(at) === 0x20
+      const space = isBreakingSpace(value.slice(at, end))
       if (used + width > room && !space && at > rowStart) {
         const cut = breakAt > rowStart ? breakAt : at
         rows.push({ start: rowStart, end: cut })
@@ -111,6 +111,7 @@ function indexAt(value: string, row: Row, column: number) {
 function createTextarea() {
   return definePrimitive({
     name: "textarea",
+    raised: true,
     state: (context: PrimitiveContext<TextareaProps>) => {
       const initial = context.props().value ?? context.props().defaultValue ?? ""
       return {
@@ -284,6 +285,7 @@ function createTextarea() {
     }),
     slots: (slot, Root) => {
       const Field = slot("field", {
+        fill: true,
         focusable: true,
         keys: (key, field) => field.api.edit(key),
         mouse: (key, field) => {
@@ -309,7 +311,7 @@ function createTextarea() {
           field.state.columns = Math.max(1, columns)
           const placeholder = field.props.placeholder ?? ""
           if (!value && placeholder) {
-            const muted = field.theme.muted
+            const muted = field.props.disabled === true ? field.theme.disabled : field.theme.muted
             text(
               field.frame,
               x,
@@ -325,7 +327,16 @@ function createTextarea() {
           field.state.offset = offset
           for (let row = 0; row < field.rect.rows && offset + row < rows.length; row++) {
             const { start, end } = rows[offset + row]
-            text(field.frame, x, y + row, value.slice(start, end), field.style, field.rect)
+            text(
+              field.frame,
+              x,
+              y + row,
+              value.slice(start, end),
+              field.props.disabled === true
+                ? instanceStyle(field.theme.disabled, field.props.style ?? {})
+                : field.style,
+              field.rect,
+            )
           }
           if (field.focused && at >= offset && at < offset + field.rect.rows) {
             const column = Math.min(

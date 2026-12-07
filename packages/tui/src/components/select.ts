@@ -2,6 +2,7 @@ import { text } from "../app/frame.ts"
 import { instanceStyle, mergeStyles } from "../app/theme.ts"
 import { createListNavigation } from "../behaviors/list-navigation.ts"
 import { scrollIntoView } from "../behaviors/scroll.ts"
+import type { ListKeysProps } from "../behaviors/list-keys.ts"
 import { createTypeahead } from "../behaviors/typeahead.ts"
 import type { StyleInput } from "../cells/style.ts"
 import {
@@ -13,7 +14,7 @@ import {
   type RootProps,
 } from "../primitive/primitive.ts"
 import type { Key } from "../terminal/keys.ts"
-import { truncate } from "../text/text.ts"
+import { truncate, widthOf } from "../text/text.ts"
 import { skippable } from "./control.ts"
 import type { ListboxItem } from "./listbox.ts"
 
@@ -21,7 +22,7 @@ const NONE: StyleInput = {}
 const NO_ITEMS: readonly ListboxItem[] = []
 
 /** @experimental */
-interface SelectProps extends RootProps {
+interface SelectProps extends RootProps, ListKeysProps {
   /** The choices, drawn by `Content` when it is given no body. */
   items?: readonly ListboxItem[]
   /** The chosen item's value, controlled. */
@@ -43,7 +44,7 @@ interface SelectProps extends RootProps {
   placeholder?: string
   /** Whether moving past either end goes around. True unless set. */
   loop?: boolean
-  /** Whether it takes keys and clicks. A disabled select draws muted and Tab skips it. */
+  /** Whether it takes keys and clicks. A disabled select draws with the `disabled` role and Tab skips it. */
   disabled?: boolean
 }
 
@@ -83,6 +84,7 @@ function currentOf(state: SelectState, props: SelectProps) {
 function createSelect() {
   return definePrimitive({
     name: "select",
+    raised: true,
     state: (context: PrimitiveContext<SelectProps>) => ({
       value: controllable(
         context,
@@ -151,7 +153,8 @@ function createSelect() {
         }
         const plain = !key.ctrl && !key.alt && !key.shift
         if (!state.open.get()) {
-          const space = key.name === "char" && key.text === " "
+          const space =
+            context.props().spaceSelects !== false && key.name === "char" && key.text === " "
           const opens = key.alone && plain && (key.name === "enter" || key.name === "down" || space)
           return opens ? openList(key) : false
         }
@@ -162,15 +165,18 @@ function createSelect() {
           state.highlighted.set(moved, "list-navigation", key)
           return true
         }
-        const found = typeahead.find(all, (item) => labelOf(items(), item), at, key)
-        if (found !== null) {
-          state.highlighted.set(found, "list-navigation", key)
-          return true
+        if (context.props().typeahead !== false) {
+          const found = typeahead.find(all, (item) => labelOf(items(), item), at, key)
+          if (found !== null) {
+            state.highlighted.set(found, "list-navigation", key)
+            return true
+          }
         }
         if (key.name === "escape") {
           return closeList("escape-key", key)
         }
-        const space = key.name === "char" && key.text === " "
+        const space =
+          context.props().spaceSelects !== false && key.name === "char" && key.text === " "
         if ((key.name === "enter" || space) && key.alone && plain && at) {
           return select(at, key)
         }
@@ -236,6 +242,31 @@ function createSelect() {
       },
     }),
     slots: (slot, Root) => {
+      const Item = slot("item", {
+        style: (item) => {
+          const theme = item.theme
+          const chosen = item.api.value() === item.value ? theme.selected : NONE
+          if (item.props.disabled === true) {
+            return mergeStyles(chosen, theme.disabled)
+          }
+          return item.api.current() === item.value && item.focusWithin
+            ? mergeStyles(chosen, theme.highlight)
+            : chosen
+        },
+        press: (item, key) => {
+          if (item.props.disabled !== true) {
+            item.api.select(item.value, key)
+          }
+        },
+        draw: (item) => {
+          const { selected } = item.glyphs
+          const mark = item.api.value() === item.value ? selected : " ".repeat(widthOf(selected))
+          const { columns } = item.rect
+          const row = truncate(mark + " ".repeat(item.spacing.gap) + item.label, columns)
+          const line = item.raised ? row.padEnd(row.length + columns - widthOf(row)) : row
+          text(item.frame, item.rect.x, item.rect.y, line, item.style, item.rect)
+        },
+      })
       const live = slot("content", {
         focusable: true,
         keys: (key, part) => part.api.navigate(key),
@@ -252,15 +283,7 @@ function createSelect() {
             }
             return true
           }
-          if (!part.state.open.get()) {
-            return false
-          }
-          const item = part.api.items()[part.state.offset + mouse.y - part.rect.y - 1]
-          if (!item) {
-            return false
-          }
-          part.api.select(item.value, key)
-          return true
+          return false
         },
         draw: (part) => drawSelect(part),
       })
@@ -275,15 +298,19 @@ function createSelect() {
         const shown = chosen ? labelOf(items, chosen) : (part.props.placeholder ?? "")
         const label = part.props.label ? `${part.props.label}: ` : ""
         const columns = Math.max(0, part.rect.columns)
-        const room = Math.max(0, columns - 2)
-        const line = `${truncate(label + shown, room)} ${open ? "▾" : "▸"}`
+        const arrow = open ? part.glyphs.selectOpen : part.glyphs.selectClosed
+        const gap = " ".repeat(part.spacing.gap)
+        const room = Math.max(0, columns - part.spacing.gap - widthOf(arrow))
+        const field = truncate(label + shown, room) + gap + arrow
+        // On a surface, the field is as wide as its rect.
+        const line = part.raised ? field.padEnd(field.length + columns - widthOf(field)) : field
         const base = disabled
-          ? theme.muted
+          ? theme.disabled
           : part.focused
-            ? mergeStyles(chosen ? theme.selected : NONE, theme.highlight)
+            ? mergeStyles(chosen ? theme.selected : theme.muted, theme.highlight)
             : chosen
               ? theme.selected
-              : NONE
+              : theme.muted
         const style = part.props.style ? instanceStyle(base, part.props.style) : base
         text(part.frame, part.rect.x, part.rect.y, line, style, part.rect)
         if (!open) {
@@ -298,23 +325,15 @@ function createSelect() {
         const offset = scrollIntoView(part.state.offset, index, rows, items.length)
         part.state.offset = offset
         for (let row = 0; row < rows && offset + row < items.length; row++) {
-          const item = items[offset + row]
-          if (!item) {
-            continue
-          }
-          const selected = item.value === chosen
-          const current = item.value === at
-          const selectedStyle = selected ? theme.selected : NONE
-          const highlighted =
-            current && part.focused ? mergeStyles(selectedStyle, theme.highlight) : selectedStyle
-          const itemStyle = part.props.style
-            ? instanceStyle(highlighted, part.props.style)
-            : highlighted
-          const rowLine = truncate(`${selected ? "● " : "  "}${item.label || item.value}`, columns)
-          text(part.frame, part.rect.x, part.rect.y + 1 + row, rowLine, itemStyle, part.rect)
+          Item(
+            part,
+            { x: part.rect.x, y: part.rect.y + 1 + row, columns, rows: 1 },
+            null,
+            items[offset + row],
+          )
         }
       }
-      return { Root, Content: skippable(live, off) }
+      return { Root, Content: skippable(live, off), Item }
     },
   })
 }
@@ -339,6 +358,9 @@ const Select: SelectComponent = {
   },
   Content(...args: Parameters<SelectComponent["Content"]>) {
     return selectComponent().Content(...args)
+  },
+  Item(...args: Parameters<SelectComponent["Item"]>) {
+    return selectComponent().Item(...args)
   },
 }
 

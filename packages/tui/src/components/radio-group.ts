@@ -2,6 +2,7 @@ import { text } from "../app/frame.ts"
 import { instanceStyle, mergeStyles } from "../app/theme.ts"
 import { createListNavigation } from "../behaviors/list-navigation.ts"
 import { scrollIntoView } from "../behaviors/scroll.ts"
+import type { ListKeysProps } from "../behaviors/list-keys.ts"
 import { createTypeahead } from "../behaviors/typeahead.ts"
 import type { StyleInput } from "../cells/style.ts"
 import {
@@ -20,7 +21,7 @@ const NONE: StyleInput = {}
 const NO_ITEMS: readonly ListboxItem[] = []
 
 /** @experimental */
-interface RadioGroupProps extends RootProps {
+interface RadioGroupProps extends RootProps, ListKeysProps {
   /** The choices, drawn by `Content` when it is given no body. */
   items?: readonly ListboxItem[]
   /** The chosen item's value, controlled. */
@@ -35,7 +36,7 @@ interface RadioGroupProps extends RootProps {
   onHighlight?: (value: string, details: ChangeDetails) => void
   /** Whether moving past either end goes around. True unless set. */
   loop?: boolean
-  /** Whether it takes keys and clicks. A disabled group draws muted and Tab skips it. */
+  /** Whether it takes keys and clicks. A disabled group draws with the `disabled` role and Tab skips it. */
   disabled?: boolean
 }
 
@@ -129,13 +130,16 @@ function createRadioGroup() {
           moveTo(moved, key)
           return true
         }
-        const found = typeahead.find(all, labelOf, at, key)
-        if (found !== null) {
-          moveTo(found, key)
-          return true
+        if (context.props().typeahead !== false) {
+          const found = typeahead.find(all, labelOf, at, key)
+          if (found !== null) {
+            moveTo(found, key)
+            return true
+          }
         }
         const plain = !key.ctrl && !key.alt && !key.shift
-        const space = key.name === "char" && key.text === " " && plain
+        const space =
+          context.props().spaceSelects !== false && key.name === "char" && key.text === " " && plain
         if ((space || (key.name === "enter" && plain)) && key.alone && at) {
           choose(at, key)
           return true
@@ -184,29 +188,54 @@ function createRadioGroup() {
       },
     }),
     slots: (slot, Root) => {
+      const Item = slot("item", {
+        style: (item) => {
+          const theme = item.theme
+          const chosen = item.state.value.get() === item.value ? theme.selected : NONE
+          if (item.props.disabled === true) {
+            return mergeStyles(chosen, theme.disabled)
+          }
+          return item.api.current() === item.value && item.focusWithin
+            ? mergeStyles(chosen, theme.highlight)
+            : chosen
+        },
+        press: (item, key) => {
+          item.api.select(item.value, key)
+        },
+        draw: (item) => {
+          const theme = item.theme
+          const { x, y, columns } = item.rect
+          const on = item.state.value.get() === item.value
+          const role =
+            item.props.disabled === true ? theme.disabled : on ? theme.primary : theme.muted
+          const mark = text(
+            item.frame,
+            x,
+            y,
+            (on ? item.glyphs.radioOn : item.glyphs.radioOff) + " ".repeat(item.spacing.gap),
+            item.props.style ? instanceStyle(role, item.props.style) : role,
+            item.rect,
+          )
+          text(
+            item.frame,
+            mark,
+            y,
+            truncate(item.label, Math.max(0, x + columns - mark)),
+            item.style,
+            item.rect,
+          )
+        },
+      })
       const live = slot("content", {
         focusable: true,
         keys: (key, part) => part.api.navigate(key),
-        mouse: (key, part) => {
-          const mouse = key.mouse
-          if (mouse?.action !== "press" || mouse.button !== "left") {
-            return false
-          }
-          const item = part.api.items()[part.state.offset + mouse.y - part.rect.y]
-          if (!item) {
-            return false
-          }
-          part.api.select(item.value, key)
-          return true
-        },
         draw: (part) => drawRadioGroup(part),
       })
       const off = slot("content", { draw: (part) => drawRadioGroup(part) })
       type RadioGroupPart = Parameters<typeof live>[0]
       function drawRadioGroup(part: RadioGroupPart) {
-        const items = part.props.items ?? NO_ITEMS
-        const chosen = part.state.value.get()
-        const at = part.state.highlighted.get() || chosen || items[0]?.value || ""
+        const items = part.api.items()
+        const at = part.api.current()
         const index = Math.max(
           0,
           items.findIndex((item) => item.value === at),
@@ -214,36 +243,11 @@ function createRadioGroup() {
         const { x, y, columns, rows } = part.rect
         const offset = scrollIntoView(part.state.offset, index, rows, items.length)
         part.state.offset = offset
-        const theme = part.theme
         for (let row = 0; row < rows && offset + row < items.length; row++) {
-          const item = items[offset + row]
-          if (!item) {
-            continue
-          }
-          const selected = item.value === chosen
-          const current = item.value === at
-          const selectedStyle = selected ? theme.selected : NONE
-          const base =
-            part.props.disabled === true
-              ? theme.muted
-              : current && part.focused
-                ? mergeStyles(selectedStyle, theme.highlight)
-                : selectedStyle
-          const style = part.props.style ? instanceStyle(base, part.props.style) : base
-          const markBase = part.props.disabled === true || !selected ? theme.muted : theme.primary
-          const mark = text(
-            part.frame,
-            x,
-            y + row,
-            selected ? "◉ " : "○ ",
-            part.props.style ? instanceStyle(markBase, part.props.style) : markBase,
-            part.rect,
-          )
-          const label = truncate(item.label || item.value, Math.max(0, x + columns - mark))
-          text(part.frame, mark, y + row, label, style, part.rect)
+          Item(part, { x, y: y + row, columns, rows: 1 }, null, items[offset + row])
         }
       }
-      return { Root, Content: skippable(live, off) }
+      return { Root, Content: skippable(live, off), Item }
     },
   })
 }
@@ -267,6 +271,9 @@ const RadioGroup: RadioGroupComponent = {
   },
   Content(...args: Parameters<RadioGroupComponent["Content"]>) {
     return radioGroupComponent().Content(...args)
+  },
+  Item(...args: Parameters<RadioGroupComponent["Item"]>) {
+    return radioGroupComponent().Item(...args)
   },
 }
 

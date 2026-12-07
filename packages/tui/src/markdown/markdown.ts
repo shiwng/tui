@@ -2,7 +2,7 @@ import { type Frame, text } from "../app/frame.ts"
 import type { Rect } from "../cells/cells.ts"
 import type { StyleInput, Styles } from "../cells/style.ts"
 import { defaultTheme, mergeStyles, type Theme } from "../app/theme.ts"
-import { clusterAt, clusterEnd, clusterWidth, widthOf } from "../text/text.ts"
+import { clusterAt, clusterEnd, clusterWidth, isBreakingSpace, widthOf } from "../text/text.ts"
 
 /**
  * A run of text in one style, from `styles.style`.
@@ -658,17 +658,18 @@ function createMarkdown(styles: Styles, theme: Theme = defaultTheme) {
       used = 0
     }
     for (const piece of pieces) {
-      // A line break in the text, from an inline <br>, starts a row of its own.
+      // A line break from an inline <br> is a hard break; within a segment, only a space, a
+      // tab or a carriage return breaks a line, so a no-break space stays in its word.
       const segments = piece.text.split("\n")
       for (let segment = 0; segment < segments.length; segment++) {
         if (segment > 0) {
           next()
         }
-        for (const word of (segments[segment] ?? "").split(/(\s+)/)) {
+        for (const word of (segments[segment] ?? "").split(/([ \t\r]+)/)) {
           if (!word) {
             continue
           }
-          if (/^\s+$/.test(word)) {
+          if (isBreakingSpace(word[0] ?? "")) {
             // A space where a row ends is dropped, and none starts a row.
             if (used > 0 && used + 1 <= room) {
               add(" ", piece.flags, piece.url)

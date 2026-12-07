@@ -209,7 +209,7 @@ function resting(
  */
 function surfaceOf(theme: Theme, tint: StyleInput | null) {
   const surface = theme.surface
-  if (surface === "auto") {
+  if (typeof surface === "string") {
     return tint
   }
   return surface !== undefined && surface.bg !== undefined ? surface : null
@@ -245,49 +245,48 @@ function mergeThemes(theme: Theme, over: Partial<Theme> | undefined): Theme {
   if (!over) {
     return theme
   }
-  let merged: Theme | null = null
+  let changed = over.surface !== undefined
   for (const role of ROLES) {
-    const style = over[role]
-    if (!style) {
-      continue
+    if (over[role] !== undefined) {
+      changed = true
+      break
     }
-    if (merged === null) {
-      merged = {
-        primary: theme.primary,
-        success: theme.success,
-        destructive: theme.destructive,
-        muted: theme.muted,
-        highlight: theme.highlight,
-        selected: theme.selected,
-        code: theme.code,
-        link: theme.link,
-        heading: theme.heading,
-        border: theme.border,
-        match: theme.match,
-        disabled: theme.disabled,
-        hover: theme.hover,
-        active: theme.active,
-        warning: theme.warning,
-        info: theme.info,
-        selection: theme.selection,
-        focusBorder: theme.focusBorder,
-      }
-    }
-    merged[role] = mergeStyles(theme[role], style)
   }
-  // The one role a theme may leave out, so it is written by name.
+  if (!changed) {
+    return theme
+  }
   const surface = over.surface
-  if (surface !== undefined) {
-    if (merged === null) {
-      merged = { ...theme }
-    }
-    const under = theme.surface
-    merged.surface =
-      surface === "auto" || under === undefined || under === "auto"
-        ? surface
-        : mergeStyles(under, surface)
+  const under = theme.surface
+  return {
+    primary: over.primary ? mergeStyles(theme.primary, over.primary) : theme.primary,
+    success: over.success ? mergeStyles(theme.success, over.success) : theme.success,
+    destructive: over.destructive
+      ? mergeStyles(theme.destructive, over.destructive)
+      : theme.destructive,
+    muted: over.muted ? mergeStyles(theme.muted, over.muted) : theme.muted,
+    highlight: over.highlight ? mergeStyles(theme.highlight, over.highlight) : theme.highlight,
+    selected: over.selected ? mergeStyles(theme.selected, over.selected) : theme.selected,
+    code: over.code ? mergeStyles(theme.code, over.code) : theme.code,
+    link: over.link ? mergeStyles(theme.link, over.link) : theme.link,
+    heading: over.heading ? mergeStyles(theme.heading, over.heading) : theme.heading,
+    border: over.border ? mergeStyles(theme.border, over.border) : theme.border,
+    match: over.match ? mergeStyles(theme.match, over.match) : theme.match,
+    disabled: over.disabled ? mergeStyles(theme.disabled, over.disabled) : theme.disabled,
+    hover: over.hover ? mergeStyles(theme.hover, over.hover) : theme.hover,
+    active: over.active ? mergeStyles(theme.active, over.active) : theme.active,
+    warning: over.warning ? mergeStyles(theme.warning, over.warning) : theme.warning,
+    info: over.info ? mergeStyles(theme.info, over.info) : theme.info,
+    selection: over.selection ? mergeStyles(theme.selection, over.selection) : theme.selection,
+    focusBorder: over.focusBorder
+      ? mergeStyles(theme.focusBorder, over.focusBorder)
+      : theme.focusBorder,
+    surface:
+      surface === undefined
+        ? under
+        : typeof surface === "string" || under === undefined || typeof under === "string"
+          ? surface
+          : mergeStyles(under, surface),
   }
-  return merged ?? theme
 }
 
 export {

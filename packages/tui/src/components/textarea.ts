@@ -1,4 +1,5 @@
 import { text } from "../app/frame.ts"
+import { instanceStyle } from "../app/theme.ts"
 import { scrollIntoView } from "../behaviors/scroll.ts"
 import { createTextEditing, type TextEditReason } from "../behaviors/text-editing.ts"
 import {
@@ -9,7 +10,7 @@ import {
   type RootProps,
 } from "../primitive/primitive.ts"
 import { type Key, matchesShortcut } from "../terminal/keys.ts"
-import { clusterAt, clusterEnd, clusterWidth, widthOf } from "../text/text.ts"
+import { clusterAt, clusterEnd, clusterWidth, isBreakingSpace, widthOf } from "../text/text.ts"
 
 /** @experimental */
 interface TextareaProps extends RootProps {
@@ -58,7 +59,7 @@ function layout(value: string, columns: number) {
       const packed = clusterAt(value, at)
       const end = clusterEnd(packed)
       const width = clusterWidth(packed)
-      const space = value.charCodeAt(at) === 0x20
+      const space = isBreakingSpace(value.slice(at, end))
       if (used + width > room && !space && at > rowStart) {
         const cut = breakAt > rowStart ? breakAt : at
         rows.push({ start: rowStart, end: cut })
@@ -308,7 +309,15 @@ function createTextarea() {
           field.state.columns = Math.max(1, columns)
           const placeholder = field.props.placeholder ?? ""
           if (!value && placeholder) {
-            text(field.frame, x, y, placeholder, field.frame.theme.muted, field.rect)
+            const muted = field.props.disabled === true ? field.theme.disabled : field.theme.muted
+            text(
+              field.frame,
+              x,
+              y,
+              placeholder,
+              field.props.style ? instanceStyle(muted, field.props.style) : muted,
+              field.rect,
+            )
           }
           const rows = layout(value, columns)
           const at = rowOf(rows, cursor)
@@ -316,7 +325,16 @@ function createTextarea() {
           field.state.offset = offset
           for (let row = 0; row < field.rect.rows && offset + row < rows.length; row++) {
             const { start, end } = rows[offset + row]
-            text(field.frame, x, y + row, value.slice(start, end), field.style, field.rect)
+            text(
+              field.frame,
+              x,
+              y + row,
+              value.slice(start, end),
+              field.props.disabled === true
+                ? instanceStyle(field.theme.disabled, field.props.style ?? {})
+                : field.style,
+              field.rect,
+            )
           }
           if (field.focused && at >= offset && at < offset + field.rect.rows) {
             const column = Math.min(

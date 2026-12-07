@@ -28,6 +28,20 @@ interface Theme {
   border: StyleInput
   /** Text that matches a search. */
   match: StyleInput
+  /** What can't be used now: a disabled control or its label. */
+  disabled: StyleInput
+  /** What the pointer is over. */
+  hover: StyleInput
+  /** What's being pressed, or is the current one of a set. */
+  active: StyleInput
+  /** What needs attention without having failed. */
+  warning: StyleInput
+  /** What's worth knowing: a hint or a count. */
+  info: StyleInput
+  /** The background of a chosen row or cell, under its text. */
+  selection: StyleInput
+  /** The border of the part with the focus. */
+  focusBorder: StyleInput
 }
 
 /**
@@ -41,6 +55,33 @@ const defaultTheme: Theme = {
   success: { fg: 2, bold: true },
   destructive: { fg: 1, bold: true },
   muted: { dim: true },
+  // Inverse, so the text takes the terminal's own background: readable on light and dark.
+  highlight: { fg: 6, inverse: true },
+  selected: { bold: true },
+  code: { fg: 3 },
+  link: { fg: 4, underline: true },
+  heading: { bold: true },
+  border: {},
+  match: { fg: 0, bg: 3 },
+  disabled: { dim: true },
+  hover: { underline: true },
+  active: { fg: 6, bold: true, underline: true },
+  warning: { fg: 3, bold: true },
+  info: { fg: 4 },
+  selection: { bg: 8 },
+  focusBorder: { fg: 6, bold: true },
+}
+
+/**
+ * The theme apps drew with before this look: an inverse highlight and a bold open tab. Pass it as
+ * `theme`, or the whole look with `classic`.
+ * @experimental
+ */
+const classicTheme: Theme = {
+  primary: { fg: 6, bold: true },
+  success: { fg: 2, bold: true },
+  destructive: { fg: 1, bold: true },
+  muted: { dim: true },
   highlight: { inverse: true },
   selected: { bold: true },
   code: { fg: 3 },
@@ -48,6 +89,13 @@ const defaultTheme: Theme = {
   heading: { bold: true },
   border: {},
   match: { fg: 0, bg: 3 },
+  disabled: { dim: true },
+  hover: { underline: true },
+  active: { bold: true },
+  warning: { fg: 3, bold: true },
+  info: { fg: 4 },
+  selection: { bg: 8 },
+  focusBorder: { fg: 6, bold: true },
 }
 
 /**
@@ -68,4 +116,59 @@ function mergeStyles(under: StyleInput, over: StyleInput) {
   }
 }
 
-export { defaultTheme, mergeStyles, type Theme }
+/**
+ * An instance's `style` over what a part draws with. Its settings take the place of the part's,
+ * except a background the part sets itself, such as a highlight's or a selection's: that stays,
+ * so a list on a colored surface still shows where it is.
+ */
+function instanceStyle(part: StyleInput, instance: StyleInput) {
+  const merged = mergeStyles(part, instance)
+  merged.bg = part.bg ?? instance.bg
+  return merged
+}
+
+const ROLES: readonly (keyof Theme)[] = [
+  "primary",
+  "success",
+  "destructive",
+  "muted",
+  "highlight",
+  "selected",
+  "code",
+  "link",
+  "heading",
+  "border",
+  "match",
+  "disabled",
+  "hover",
+  "active",
+  "warning",
+  "info",
+  "selection",
+  "focusBorder",
+]
+
+/**
+ * A theme over another: each role in `over` keeps its settings from `theme` that it doesn't set.
+ * The theme itself when it's given no overrides.
+ * @experimental
+ */
+function mergeThemes(theme: Theme, over: Partial<Theme> | undefined): Theme {
+  if (!over) {
+    return theme
+  }
+  let merged: Theme | null = null
+  for (const role of ROLES) {
+    const style = over[role]
+    if (!style) {
+      continue
+    }
+    if (merged === null) {
+      merged = { ...theme }
+    }
+    merged[role] = mergeStyles(theme[role], style)
+  }
+  return merged ?? theme
+}
+
+export { classicTheme, defaultTheme, instanceStyle, mergeStyles, mergeThemes, type Theme }

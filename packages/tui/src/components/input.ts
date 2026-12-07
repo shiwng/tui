@@ -1,4 +1,5 @@
 import { text } from "../app/frame.ts"
+import { instanceStyle } from "../app/theme.ts"
 import { scrollIntoView } from "../behaviors/scroll.ts"
 import { createTextEditing } from "../behaviors/text-editing.ts"
 import {
@@ -163,13 +164,30 @@ function createInput() {
           field.state.cursor = cursor
           const placeholder = field.props.placeholder ?? ""
           if (!value && placeholder) {
-            text(field.frame, x, y, placeholder, field.frame.theme.muted, field.rect)
+            const muted = field.props.disabled === true ? field.theme.disabled : field.theme.muted
+            text(
+              field.frame,
+              x,
+              y,
+              placeholder,
+              field.props.style ? instanceStyle(muted, field.props.style) : muted,
+              field.rect,
+            )
           }
           const column = widthOf(value.slice(0, cursor))
           // One column past the text is where the cursor sits at its end.
           const offset = scrollIntoView(field.state.offset, column, columns, widthOf(value) + 1)
           field.state.offset = offset
-          text(field.frame, x, y, visible(value, offset, columns), field.style, field.rect)
+          text(
+            field.frame,
+            x,
+            y,
+            visible(value, offset, columns),
+            field.props.disabled === true
+              ? instanceStyle(field.theme.disabled, field.props.style ?? {})
+              : field.style,
+            field.rect,
+          )
           if (field.focused) {
             field.frame.cursor = { x: x + column - offset, y }
           }

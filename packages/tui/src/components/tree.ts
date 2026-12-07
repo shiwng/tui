@@ -404,6 +404,9 @@ function createTree() {
         style: (item) => {
           const theme = item.theme
           const selected = item.state.value.get() === item.value ? theme.selected : NONE
+          if (item.props.disabled === true) {
+            return mergeStyles(selected, theme.disabled)
+          }
           return item.api.current() === item.value && item.focusWithin
             ? mergeStyles(selected, theme.highlight)
             : selected
@@ -413,13 +416,18 @@ function createTree() {
           if (!onRow) {
             return
           }
-          const marker = item.rect.x + onRow.depth * 2
+          const marker = item.rect.x + onRow.depth * item.spacing.indent
+          const across = Math.max(
+            1,
+            widthOf(onRow.expanded ? item.glyphs.expanded : item.glyphs.collapsed),
+          )
           const mouse = key?.mouse
           if (
             onRow.hasChildren &&
             mouse?.action === "press" &&
             mouse.button === "left" &&
-            mouse.x === marker
+            mouse.x >= marker &&
+            mouse.x < marker + across
           ) {
             item.api.toggle(item.value, key)
             return
@@ -431,8 +439,11 @@ function createTree() {
           if (!onRow) {
             return
           }
-          const marker = onRow.hasChildren ? (onRow.expanded ? "▾ " : "▸ ") : "  "
-          const prefix = "  ".repeat(onRow.depth) + marker
+          const { expanded, collapsed } = item.glyphs
+          const marker = onRow.hasChildren
+            ? (onRow.expanded ? expanded : collapsed) + " ".repeat(item.spacing.gap)
+            : " ".repeat(Math.max(widthOf(expanded), widthOf(collapsed)) + item.spacing.gap)
+          const prefix = " ".repeat(onRow.depth * item.spacing.indent) + marker
           const { x, y, columns } = item.rect
           const room = Math.max(0, columns - widthOf(prefix))
           const label = truncate(onRow.label, room)

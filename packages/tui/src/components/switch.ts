@@ -18,7 +18,7 @@ interface SwitchProps extends RootProps {
   defaultChecked?: boolean
   /** Reasons: `item-press` or `imperative`. */
   onCheckedChange?: (checked: boolean, details: ChangeDetails) => void
-  /** Whether it takes keys and clicks. A disabled switch draws muted and Tab skips it. */
+  /** Whether it takes keys and clicks. A disabled switch draws with the `disabled` role and Tab skips it. */
   disabled?: boolean
 }
 
@@ -99,13 +99,13 @@ function createSwitch() {
         const role = on ? theme.primary : theme.muted
         const base =
           part.props.disabled === true
-            ? theme.muted
+            ? theme.disabled
             : part.focused
               ? mergeStyles(role, theme.highlight)
               : role
         const style = part.props.style ? instanceStyle(base, part.props.style) : base
-        const mark = on ? "[●]" : "[ ]"
-        const label = part.props.label ? ` ${part.props.label}` : ""
+        const mark = on ? part.glyphs.switchOn : part.glyphs.switchOff
+        const label = part.props.label ? " ".repeat(part.spacing.gap) + part.props.label : ""
         text(
           part.frame,
           part.rect.x,

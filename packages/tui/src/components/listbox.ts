@@ -325,7 +325,7 @@ function createListbox() {
           const theme = item.theme
           const selected = item.api.isSelected(item.value) ? theme.selected : NONE
           if (item.props.disabled === true) {
-            return mergeStyles(selected, theme.muted)
+            return mergeStyles(selected, theme.disabled)
           }
           return item.api.current() === item.value && item.focusWithin
             ? mergeStyles(selected, theme.highlight)
@@ -336,9 +336,20 @@ function createListbox() {
         },
         draw: (item) => {
           const { x, y, columns } = item.rect
-          const line = truncate(item.label, Math.max(0, columns - 2))
-          const padding = " ".repeat(Math.max(0, columns - 1 - widthOf(line)))
-          text(item.frame, x, y, ` ${line}${padding}`, item.style, item.rect)
+          const pad = item.spacing.padding
+          const check = item.api.isSelected(item.value) ? item.glyphs.check : ""
+          const mark = check ? widthOf(check) + 1 : 0
+          const line = truncate(item.label, Math.max(0, columns - pad * 2 - mark))
+          const rest = " ".repeat(Math.max(0, columns - pad * 2 - mark - widthOf(line)))
+          const end = check ? ` ${check}` : ""
+          text(
+            item.frame,
+            x,
+            y,
+            " ".repeat(pad) + line + rest + end + " ".repeat(pad),
+            item.style,
+            item.rect,
+          )
         },
       })
       const Content = slot("content", {

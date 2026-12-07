@@ -241,12 +241,19 @@ function closeTableOf(source: string) {
  * attribute is skipped by jumping to that quote's partner, using the one-pass close table; an
  * unmatched quote fails once, without rescanning the rest for every `<`.
  */
-function tagClose(source: string, index: number, table: CloseTable) {
+interface TagClose {
+  /** The closing `>`, or -1. */
+  close: number
+  /** When a quote has no partner, its index: every `<` before it fails the same way. */
+  blocked: number
+}
+
+function tagClose(source: string, index: number, table: CloseTable): TagClose {
   let at = index + 1
   while (at <= source.length) {
     const greater = table.greater[at] ?? -1
     if (greater < 0) {
-      return -1
+      return { close: -1, blocked: -1 }
     }
     const double = table.double[at] ?? -1
     const single = table.single[at] ?? -1
@@ -260,15 +267,15 @@ function tagClose(source: string, index: number, table: CloseTable) {
       next = table.single
     }
     if (quote < 0 || next === null) {
-      return greater
+      return { close: greater, blocked: -1 }
     }
     const close = next[quote + 1] ?? -1
     if (close < 0) {
-      return -1
+      return { close: -1, blocked: quote }
     }
     at = close + 1
   }
-  return -1
+  return { close: -1, blocked: -1 }
 }
 
 /** The lowercased name of a tag's inside, or "" for a declaration, a comment or text. */
@@ -327,9 +334,13 @@ function plainHtml(source: string) {
   // No `>` at or after this index means no `<` can be a tag: do not rescan the rest for each.
   const lastGreater = source.lastIndexOf(">")
   let table: CloseTable | null = null
+  let blockedUntil = -1
   let out = ""
   let index = 0
   while (index < source.length) {
+    if (blockedUntil >= 0 && index >= blockedUntil) {
+      blockedUntil = -1
+    }
     if (source.startsWith("<!--", index)) {
       const close = source.indexOf("-->", index + 4)
       index = close < 0 ? source.length : close + 3
@@ -341,18 +352,22 @@ function plainHtml(source: string) {
       index++
       continue
     }
-    if (!startsTag(source, index) || index >= lastGreater) {
+    if (blockedUntil >= 0 || !startsTag(source, index) || index >= lastGreater) {
       out += char
       index++
       continue
     }
     table ??= closeTableOf(source)
-    const close = tagClose(source, index, table)
-    if (close < 0) {
+    const found = tagClose(source, index, table)
+    if (found.close < 0) {
+      if (found.blocked >= 0) {
+        blockedUntil = found.blocked
+      }
       out += char
       index++
       continue
     }
+    const close = found.close
     const inner = source.slice(index + 1, close)
     if (!isTag(inner)) {
       out += char
@@ -392,6 +407,7 @@ function inline(source: string, flags: number, out: Piece[]) {
   const closers = closingNames(source)
   const lastGreater = source.lastIndexOf(">")
   let table: CloseTable | null = null
+  let blockedUntil = -1
   let plain = ""
   const flush = () => {
     if (plain) {
@@ -501,7 +517,7 @@ function inline(source: string, flags: number, out: Piece[]) {
           continue
         }
       }
-      if (!startsTag(source, index) || index >= lastGreater) {
+      if (blockedUntil >= 0 || !startsTag(source, index) || index >= lastGreater) {
         plain += char
         index++
         continue
@@ -516,7 +532,11 @@ function inline(source: string, flags: number, out: Piece[]) {
         index = plainEnd + 1
         continue
       }
-      const end = tagClose(source, index, table)
+      const found = tagClose(source, index, table)
+      if (found.close < 0 && found.blocked >= 0) {
+        blockedUntil = found.blocked
+      }
+      const end = found.close
       if (end >= 0) {
         const inner = source.slice(index + 1, end)
         if (isTag(inner)) {

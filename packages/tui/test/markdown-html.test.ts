@@ -91,7 +91,13 @@ test("a long run of < is scanned once in a paragraph and an HTML block", () => {
 
 test("unmatched quotes and tag prefixes are scanned once in paragraphs and blocks", () => {
   const markdown = createMarkdown(createStyles())
-  const shapes = [`a${"<a".repeat(32_000)}">b`, "<!".repeat(32_000), "</a".repeat(32_000)]
+  const shapes = [
+    `a${"<a".repeat(32_000)}">b`,
+    "<!".repeat(32_000),
+    "</a".repeat(32_000),
+    // Matched quote pairs then one unmatched quote: every `<` used to walk them all again.
+    `${"<a".repeat(24_000)}${'""'.repeat(24_000)}">`,
+  ]
   for (const shape of shapes) {
     const paragraph = performance.now()
     markdown.lines(shape, 80)

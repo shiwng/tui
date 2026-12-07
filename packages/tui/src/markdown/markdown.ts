@@ -383,15 +383,40 @@ function createMarkdown(
       Math.max(1, ...pieces.map((row) => widthOf(row[column].map((piece) => piece.text).join("")))),
     )
     const boxed = tableBorder === "box"
+    // A wide cluster (CJK, emoji) cannot be narrower than its own columns: a column below that
+    // would break the border alignment and let a wrapped row run past the table.
+    const minimums = Array.from({ length: count }, (_, column) => {
+      let minimum = 1
+      for (const row of pieces) {
+        const cellText = row[column].map((piece) => piece.text).join("")
+        let at = 0
+        while (at < cellText.length) {
+          const packed = clusterAt(cellText, at)
+          minimum = Math.max(minimum, clusterWidth(packed))
+          at = clusterEnd(packed)
+        }
+      }
+      return minimum
+    })
     // A boxed cell gets one space on each side when the table has room for it, and the border
     // takes one column per column plus one. Open tables keep the ` │ ` separators only.
-    const padding = boxed && columns >= 4 * count + 1 ? 1 : 0
-    const room = boxed ? columns - (count + 1 + 2 * count * padding) : columns - 3 * (count - 1)
+    let padding = boxed && columns >= 4 * count + 1 ? 1 : 0
+    let room = boxed ? columns - (count + 1 + 2 * count * padding) : columns - 3 * (count - 1)
+    const minimumTotal = minimums.reduce((sum, width) => sum + width, 0)
+    if (boxed && padding > 0 && minimumTotal > room) {
+      padding = 0
+      room = columns - (count + 1)
+    }
     // Too wide: the widest column gives up a cell at a time, and its cells wrap.
-    const floor = boxed ? 1 : 3
+    const floors = boxed ? minimums : widths.map(() => 3)
     while (widths.reduce((sum, width) => sum + width, 0) > room) {
-      const widest = widths.indexOf(Math.max(...widths))
-      if (widths[widest] <= floor) {
+      let widest = -1
+      for (let column = 0; column < count; column++) {
+        if (widths[column] > floors[column] && (widest < 0 || widths[column] > widths[widest])) {
+          widest = column
+        }
+      }
+      if (widest < 0) {
         break
       }
       widths[widest]--

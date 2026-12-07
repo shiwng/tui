@@ -88,3 +88,18 @@ test("a long run of < is scanned once in a paragraph and an HTML block", () => {
   const blockMs = performance.now() - block
   assert.ok(blockMs < 2500, `HTML block took ${Math.round(blockMs)}ms`)
 })
+
+test("unmatched quotes and tag prefixes are scanned once in paragraphs and blocks", () => {
+  const markdown = createMarkdown(createStyles())
+  const shapes = [`a${"<a".repeat(32_000)}">b`, "<!".repeat(32_000), "</a".repeat(32_000)]
+  for (const shape of shapes) {
+    const paragraph = performance.now()
+    markdown.lines(shape, 80)
+    const paragraphMs = performance.now() - paragraph
+    assert.ok(paragraphMs < 2500, `paragraph took ${Math.round(paragraphMs)}ms`)
+    const block = performance.now()
+    markdown.lines(`<pre>\n${shape}\n</pre>`, 80)
+    const blockMs = performance.now() - block
+    assert.ok(blockMs < 2500, `HTML block took ${Math.round(blockMs)}ms`)
+  }
+})

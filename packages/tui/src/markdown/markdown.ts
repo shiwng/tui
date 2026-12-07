@@ -19,6 +19,21 @@ interface Span {
  */
 type Line = Span[]
 
+/**
+ * How `createMarkdown` draws tables: `"box"` puts a border around the table and a rule between
+ * body rows; `"open"` keeps the header rule and the ` │ ` separators only.
+ * @experimental
+ */
+interface MarkdownTableOptions {
+  border?: "box" | "open"
+}
+
+/** Options for `createMarkdown`. @experimental */
+interface MarkdownOptions {
+  /** How tables are drawn. `"box"` unless set. */
+  tables?: MarkdownTableOptions
+}
+
 // What a run of text is, as flags: a style is made once for each mix of them.
 const STRONG = 1
 const EMPHASIS = 2
@@ -239,7 +254,12 @@ function paragraphs(lines: readonly string[]) {
  * Its styles come from `theme`: pass the frame's, `frame.theme`, to match the app.
  * @experimental
  */
-function createMarkdown(styles: Styles, theme: Theme = defaultTheme) {
+function createMarkdown(
+  styles: Styles,
+  theme: Theme = defaultTheme,
+  options: MarkdownOptions = {},
+) {
+  const tableBorder = options.tables?.border ?? "box"
   const ids: number[] = []
   const inputs: StyleInput[] = []
   const cache = new Map<string, Line[]>()
@@ -362,39 +382,85 @@ function createMarkdown(styles: Styles, theme: Theme = defaultTheme) {
     const widths = Array.from({ length: count }, (_, column) =>
       Math.max(1, ...pieces.map((row) => widthOf(row[column].map((piece) => piece.text).join("")))),
     )
-    const room = columns - 3 * (count - 1)
+    const boxed = tableBorder === "box"
+    // A boxed cell gets one space on each side when the table has room for it, and the border
+    // takes one column per column plus one. Open tables keep the ` │ ` separators only.
+    const padding = boxed && columns >= 4 * count + 1 ? 1 : 0
+    const room = boxed ? columns - (count + 1 + 2 * count * padding) : columns - 3 * (count - 1)
     // Too wide: the widest column gives up a cell at a time, and its cells wrap.
+    const floor = boxed ? 1 : 3
     while (widths.reduce((sum, width) => sum + width, 0) > room) {
       const widest = widths.indexOf(Math.max(...widths))
-      if (widths[widest] <= 3) {
+      if (widths[widest] <= floor) {
         break
       }
       widths[widest]--
     }
     const muted = styleOf(MUTED)
     const lines: Line[] = []
-    pieces.forEach((row, at) => {
-      const wrapped = row.map((cell, column) => flow(cell, widths[column]))
-      const height = Math.max(...wrapped.map((cell) => cell.length))
+    const wrappedOf = (row: readonly (readonly Piece[])[]) =>
+      row.map((cell, column) => flow(cell, widths[column]))
+    if (!boxed) {
+      pieces.forEach((row, at) => {
+        const wrapped = wrappedOf(row)
+        const height = Math.max(...wrapped.map((cell) => cell.length))
+        for (let y = 0; y < height; y++) {
+          const line: Line = []
+          wrapped.forEach((cell, column) => {
+            if (column > 0) {
+              line.push({ text: " │ ", style: muted })
+            }
+            const spans = cell[y] ?? []
+            append(line, spans)
+            const used = widthOf(spans.map((span) => span.text).join(""))
+            if (column < count - 1) {
+              line.push({ text: " ".repeat(Math.max(0, widths[column] - used)), style: 0 })
+            }
+          })
+          lines.push(line)
+        }
+        if (at === 0) {
+          lines.push([{ text: widths.map((width) => "─".repeat(width)).join("─┼─"), style: muted }])
+        }
+      })
+      return lines
+    }
+    const rule = (left: string, join: string, right: string) => {
+      const line: Line = [{ text: left, style: muted }]
+      widths.forEach((width, column) => {
+        line.push({ text: "─".repeat(width + 2 * padding), style: muted })
+        line.push({ text: column === count - 1 ? right : join, style: muted })
+      })
+      return line
+    }
+    const body = (row: readonly (readonly Piece[])[]) => {
+      const wrapped = wrappedOf(row)
+      const height = Math.max(1, ...wrapped.map((cell) => cell.length))
       for (let y = 0; y < height; y++) {
-        const line: Line = []
+        const line: Line = [{ text: "│", style: muted }]
         wrapped.forEach((cell, column) => {
-          if (column > 0) {
-            line.push({ text: " │ ", style: muted })
+          if (padding) {
+            line.push({ text: " ", style: 0 })
           }
           const spans = cell[y] ?? []
           append(line, spans)
           const used = widthOf(spans.map((span) => span.text).join(""))
-          if (column < count - 1) {
-            line.push({ text: " ".repeat(Math.max(0, widths[column] - used)), style: 0 })
-          }
+          line.push({ text: " ".repeat(Math.max(0, widths[column] - used + padding)), style: 0 })
+          line.push({ text: "│", style: muted })
         })
         lines.push(line)
       }
-      if (at === 0) {
-        lines.push([{ text: widths.map((width) => "─".repeat(width)).join("─┼─"), style: muted }])
+    }
+    lines.push(rule("┌", "┬", "┐"))
+    body(pieces[0] ?? [])
+    lines.push(rule("├", "┼", "┤"))
+    for (let at = 1; at < pieces.length; at++) {
+      body(pieces[at] ?? [])
+      if (at < pieces.length - 1) {
+        lines.push(rule("├", "┼", "┤"))
       }
-    })
+    }
+    lines.push(rule("└", "┴", "┘"))
     return lines
   }
 
@@ -643,4 +709,11 @@ function drawLines(frame: Frame, rect: Rect, lines: readonly Line[], offset = 0)
   }
 }
 
-export { createMarkdown, drawLines, type Line, type Span }
+export {
+  createMarkdown,
+  drawLines,
+  type Line,
+  type MarkdownOptions,
+  type MarkdownTableOptions,
+  type Span,
+}

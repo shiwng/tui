@@ -57,6 +57,68 @@ test("a test app clicks what it finds on the screen, and turns the wheel", () =>
   assert.equal(app.find("line 3")?.x, 12)
 })
 
+test("a test app with mouse motion off still clicks and scrolls", () => {
+  const picked: string[] = []
+  const offsets: number[] = []
+  const items = Array.from({ length: 10 }, (_, index) => ({
+    value: `i${index}`,
+    label: `Item ${index}`,
+  }))
+  const lines = Array.from({ length: 20 }, (_, index) => `line ${index}`)
+  const app = createTestApp({
+    mouse: { motion: false },
+    columns: 30,
+    rows: 3,
+    view: (frame) => {
+      const [left, right] = split(frame.rect, "columns", [10, -1])
+      Listbox.Root(
+        frame,
+        { id: "items", items, onValueChange: (value) => picked.push(value) },
+        (root) => Listbox.Content(root, left),
+      )
+      ScrollArea.Root(
+        frame,
+        { id: "log", lines, onOffsetChange: (offset) => offsets.push(offset) },
+        (root) => ScrollArea.Viewport(root, right),
+      )
+    },
+  })
+  const at = app.find("Item 2")
+  assert.ok(at)
+  app.click(at.x, at.y)
+  assert.deepEqual(picked, ["i2"])
+  app.wheel(15, 1, "down")
+  assert.deepEqual(offsets, [3])
+})
+
+test("a view can turn the mouse off for its parts", () => {
+  let capture = true
+  const picked: string[] = []
+  const app = createTestApp({
+    mouse: true,
+    columns: 20,
+    rows: 3,
+    view: (frame) => {
+      frame.mouse = capture
+      Listbox.Root(
+        frame,
+        { id: "fruit", items: fruits, onValueChange: (value) => picked.push(value) },
+        (root) => Listbox.Content(root, frame.rect),
+      )
+    },
+  })
+  const banana = app.find("banana")
+  assert.ok(banana)
+  app.click(banana.x, banana.y)
+  assert.deepEqual(picked, ["banana"])
+  capture = false
+  app.frame.redraw()
+  const apple = app.find("apple")
+  assert.ok(apple)
+  app.click(apple.x, apple.y)
+  assert.deepEqual(picked, ["banana"], "the parts take no clicks while capture is off")
+})
+
 test("press sends Space as a terminal does, with its modifiers", () => {
   const pressed: Key[] = []
   const app = createTestApp({

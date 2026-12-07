@@ -1,6 +1,7 @@
 import { text } from "../app/frame.ts"
-import { mergeStyles } from "../app/theme.ts"
+import { instanceStyle, mergeStyles } from "../app/theme.ts"
 import { createListNavigation } from "../behaviors/list-navigation.ts"
+import { createSelection, type SelectionMode } from "../behaviors/selection.ts"
 import {
   anchoredOffset,
   type ScrollAnchor,
@@ -53,6 +54,13 @@ interface TableProps extends RootProps {
   onHighlight?: (value: string, details: ChangeDetails) => void
   /** Whether moving past either end goes around. True unless set. */
   loop?: boolean
+  /** Whether it picks one row or many. `"single"` unless set. */
+  selectionMode?: SelectionMode
+  /** The chosen rows' values, in the rows' order, controlled. Used when `selectionMode` is `"multiple"`. */
+  selectedValues?: readonly string[]
+  defaultSelectedValues?: readonly string[]
+  /** Reasons: `item-press`, `list-navigation` or `imperative`. */
+  onSelectedValuesChange?: (values: readonly string[], details: ChangeDetails) => void
   /** Turns the wheel into Up and Down for this table, moving the highlight. False unless set. */
   wheelAsArrows?: boolean
   /**
@@ -65,10 +73,12 @@ interface TableProps extends RootProps {
 const NONE: StyleInput = {}
 const NO_COLUMNS: readonly TableColumn[] = []
 const NO_ROWS: readonly TableRow[] = []
+const NO_ROW: TableRow = { value: "", cells: [] }
+const NO_VALUES: readonly string[] = []
 
-/** The columns' widths in `columns` cells, a cell apart. */
-function widthsOf(given: readonly TableColumn[], columns: number) {
-  const gaps = Math.max(0, given.length - 1)
+/** The columns' widths in `columns` cells, `gap` cells apart. */
+function widthsOf(given: readonly TableColumn[], columns: number, gap: number) {
+  const gaps = Math.max(0, given.length - 1) * gap
   let fixed = 0
   let shared = 0
   for (const column of given) {
@@ -111,11 +121,21 @@ function createTable() {
         context.props().defaultValue ?? "",
         (props, value, details) => props.onValueChange?.(value, details),
       ),
+      selectedValues: controllable(
+        context,
+        "selectedValues",
+        (props) => props.selectedValues,
+        context.props().defaultSelectedValues ?? NO_VALUES,
+        (props, values, details) => props.onSelectedValuesChange?.(values, details),
+      ),
       highlighted: controllable(
         context,
         "highlighted",
         (props) => props.highlighted,
-        context.props().defaultHighlighted ?? context.props().defaultValue ?? "",
+        context.props().defaultHighlighted ??
+          context.props().defaultValue ??
+          context.props().defaultSelectedValues?.[0] ??
+          "",
         (props, value, details) => props.onHighlight?.(value, details),
       ),
       /** The first row in view. */
@@ -128,6 +148,8 @@ function createTable() {
       shownRows: -1,
       /** Whether the next draw scrolls the highlight into view, even when it didn't move. */
       reveal: false,
+      /** The row `Content` is drawing, so its `Item` finds its cells without a search. */
+      drawing: NO_ROW,
     }),
     api: (context, state) => {
       const navigation = createListNavigation({ loop: context.props().loop ?? true })
@@ -147,6 +169,52 @@ function createTable() {
       function current() {
         return state.highlighted.get() || rows()[0]?.value || ""
       }
+      function selectionMode() {
+        return context.props().selectionMode ?? "single"
+      }
+      /** The selected values: the `value` prop's or stored one, or every checked row in multiple mode. */
+      function selectedValues() {
+        const given = context.props().selectedValues
+        if (given !== undefined) {
+          return selectionMode() === "single" ? given.slice(given.length - 1) : given
+        }
+        if (selectionMode() === "multiple") {
+          return state.selectedValues.get()
+        }
+        const value = state.value.get()
+        return value ? [value] : NO_VALUES
+      }
+      /** Whether a row is selected, without building the list. */
+      function isSelected(value: string) {
+        const given = context.props().selectedValues
+        if (given !== undefined) {
+          return selectionMode() === "single"
+            ? given[given.length - 1] === value
+            : given.includes(value)
+        }
+        if (selectionMode() === "multiple") {
+          return state.selectedValues.get().includes(value)
+        }
+        return state.value.get() === value
+      }
+      function setSelectedValues(values: readonly string[], reason: string, key: Key | null) {
+        if (selectionMode() === "multiple") {
+          return state.selectedValues.set(values, reason, key)
+        }
+        const single = values.length ? values[values.length - 1] : ""
+        if (context.props().selectedValues !== undefined) {
+          return state.selectedValues.set(single ? [single] : NO_VALUES, reason, key)
+        }
+        return state.value.set(single, reason, key)
+      }
+      const selection = createSelection({
+        mode: selectionMode,
+        values: () => rows().map((row) => row.value),
+        selected: selectedValues,
+        has: isSelected,
+        set: setSelectedValues,
+        current,
+      })
       function moveTo(value: string, reason: string, key: Key | null) {
         const changed = state.highlighted.set(value, reason, key)
         state.reveal = true
@@ -154,14 +222,39 @@ function createTable() {
       }
       function select(value: string, key: Key | null) {
         moveTo(value, "item-press", key)
-        return state.value.set(value, key ? "item-press" : "imperative", key)
+        return selection.selectOnly(value, key)
+      }
+      function toggle(value: string, key: Key | null) {
+        moveTo(value, "item-press", key)
+        return selection.toggle(value, key)
+      }
+      /** Picks a row as a click or Enter does, with its modifiers. */
+      function pick(value: string, key: Key | null) {
+        if (context.props().disabled === true) {
+          return false
+        }
+        const extending = selectionMode() === "multiple" && key?.shift === true
+        if (!extending) {
+          moveTo(value, "item-press", key)
+        }
+        const changed = selection.pick(value, key)
+        if (extending) {
+          moveTo(value, "item-press", key)
+        }
+        return changed
       }
       function navigate(key: Key) {
+        if (context.props().disabled === true) {
+          return false
+        }
         const list = rows()
         const at = current()
         const moved = navigation.moveIndex(list.length, indexOf(at), key)
         const value = moved === null ? undefined : list[moved]?.value
         if (value !== undefined) {
+          if (key.shift && selectionMode() === "multiple") {
+            selection.extendTo(value, key)
+          }
           moveTo(value, "list-navigation", key)
           return true
         }
@@ -178,9 +271,18 @@ function createTable() {
             return true
           }
         }
-        const picks = key.name === "enter" || (key.name === "char" && key.text === " " && !key.ctrl)
+        const space =
+          key.name === "char" &&
+          key.text === " " &&
+          !key.alt &&
+          (!key.ctrl || selectionMode() === "multiple")
+        const picks = key.name === "enter" || space
         if (picks && key.alone && at) {
-          select(at, key)
+          if (selectionMode() === "multiple") {
+            toggle(at, key)
+          } else {
+            select(at, key)
+          }
           return true
         }
         return false
@@ -189,26 +291,55 @@ function createTable() {
         rows,
         columns: () => context.props().columns ?? NO_COLUMNS,
         current,
+        selectionMode,
+        /** The selected values: `[value]` in single mode, `selectedValues` in multiple mode. */
+        selectedValues,
+        /** Whether a row is selected. */
+        isSelected,
         /** The highlighted row's index in `rows`, or -1. */
         index: () => indexOf(current()),
         /** Moves the highlight to a row, and scrolls it into view. */
         highlight: (value: string) => moveTo(value, "imperative", null),
-        /** Picks a row. */
+        /** Picks a row, dropping the rest of the selection. */
         select,
+        /** Toggles a row in multiple mode; in single mode it picks or clears it. */
+        toggle,
+        /** Picks a row as a click or Enter does, with its modifiers. */
+        pick,
         /** What a key does in the table, as `Content` does with it. True when it did something. */
         navigate,
       }
     },
     agent: (root) => ({
-      state: { value: root.state.value.get(), highlighted: root.api.current() },
+      state: {
+        value: root.api.selectedValues()[0] ?? "",
+        highlighted: root.api.current(),
+        selectedValues: root.api.selectedValues(),
+        selectionMode: root.api.selectionMode(),
+        disabled: root.props.disabled === true,
+      },
       items: root.api.rows().map((row) => ({ value: row.value, label: row.cells.join(" · ") })),
       actions: {
         select: (args) => {
           const value = args[0] ?? ""
+          if (root.props.disabled === true) {
+            return "it is disabled"
+          }
           if (!root.api.rows().some((row) => row.value === value)) {
             return `no row "${value}"`
           }
           root.api.select(value, null)
+          return ""
+        },
+        toggle: (args) => {
+          const value = args[0] ?? ""
+          if (root.props.disabled === true) {
+            return "it is disabled"
+          }
+          if (!root.api.rows().some((row) => row.value === value)) {
+            return `no row "${value}"`
+          }
+          root.api.toggle(value, null)
           return ""
         },
         highlight: (args) => {
@@ -222,22 +353,48 @@ function createTable() {
       },
     }),
     slots: (slot, Root) => {
+      type TablePart = Parameters<Parameters<typeof Root>[2]>[0]
+      /** A row's cells as one line, each fit to its column. */
+      function lineOf(part: TablePart, cells: readonly string[], room: number) {
+        const columns = part.api.columns()
+        const widths = widthsOf(columns, room, part.spacing.columnGap)
+        return columns
+          .map((column, index) =>
+            fit(cells[index] ?? "", widths[index] ?? 0, column.align ?? "left"),
+          )
+          .join(" ".repeat(part.spacing.columnGap))
+      }
+      const Item = slot("item", {
+        style: (item) => {
+          const theme = item.theme
+          const selected = item.api.isSelected(item.value) ? theme.selected : NONE
+          if (item.props.disabled === true) {
+            return mergeStyles(selected, theme.disabled)
+          }
+          return item.api.current() === item.value && item.focusWithin
+            ? mergeStyles(selected, theme.highlight)
+            : selected
+        },
+        press: (item, key) => {
+          if (item.props.disabled !== true) {
+            item.api.pick(item.value, key)
+          }
+        },
+        draw: (item) => {
+          const drawing = item.state.drawing
+          const row =
+            drawing.value === item.value
+              ? drawing
+              : item.api.rows().find((candidate) => candidate.value === item.value)
+          const { x, y, columns } = item.rect
+          const drawn = lineOf(item, row?.cells ?? [], columns)
+          const padding = " ".repeat(Math.max(0, columns - widthOf(drawn)))
+          text(item.frame, x, y, drawn + padding, item.style, item.rect)
+        },
+      })
       const Content = slot("content", {
         focusable: true,
         keys: (key, content) => content.api.navigate(key),
-        mouse: (key, content) => {
-          const mouse = key.mouse
-          if (mouse?.action !== "press" || mouse.button !== "left") {
-            return false
-          }
-          // The header is the first row.
-          const row = content.api.rows()[content.state.offset + mouse.y - content.rect.y - 1]
-          if (!row || mouse.y === content.rect.y) {
-            return false
-          }
-          content.api.select(row.value, key)
-          return true
-        },
         wheel: (key, content) => {
           if (content.props.wheelAsArrows) {
             const arrow = wheelKey(key)
@@ -262,27 +419,23 @@ function createTable() {
           return true
         },
         draw: (content) => {
-          const theme = content.frame.theme
+          const theme = content.theme
+          const instance = content.props.style ?? NONE
           const columns = content.api.columns()
           const rows = content.api.rows()
           const { x, y, columns: room, rows: height } = content.rect
-          const widths = widthsOf(columns, room)
-          const line = (cells: readonly string[]) =>
-            columns
-              .map((column, index) =>
-                fit(cells[index] ?? "", widths[index] ?? 0, column.align ?? "left"),
-              )
-              .join(" ")
           text(
             content.frame,
             x,
             y,
-            line(columns.map((column) => column.label)),
-            mergeStyles(theme.heading, theme.muted),
+            lineOf(
+              content,
+              columns.map((column) => column.label),
+              room,
+            ),
+            instanceStyle(mergeStyles(theme.heading, theme.muted), instance),
             content.rect,
           )
-          const at = content.api.current()
-          const chosen = content.state.value.get()
           const index = Math.max(0, content.api.index())
           const visible = Math.max(0, height - 1)
           // Content changes keep the row the anchor names; the view still follows the highlight
@@ -312,16 +465,16 @@ function createTable() {
             if (!item) {
               continue
             }
-            const base = item.value === chosen ? theme.selected : NONE
-            const style =
-              item.value === at && content.focused ? mergeStyles(base, theme.highlight) : base
-            const drawn = line(item.cells)
-            const padding = " ".repeat(Math.max(0, room - widthOf(drawn)))
-            text(content.frame, x, y + 1 + row, drawn + padding, style, content.rect)
+            content.state.drawing = item
+            Item(content, { x, y: y + 1 + row, columns: room, rows: 1 }, null, {
+              value: item.value,
+              label: item.cells[0] ?? "",
+            })
           }
+          content.state.drawing = NO_ROW
         },
       })
-      return { Root, Content }
+      return { Root, Content, Item }
     },
   })
 }
@@ -335,9 +488,9 @@ function tableComponent(): TableComponent {
 }
 
 /**
- * Rows of data under a header, one row to pick. The keys move as a `Listbox`'s do, typeahead
- * matches the first column, and Enter or Space picks the highlighted row. The wheel scrolls the
- * rows and leaves the highlight.
+ * Rows of data under a header, one row to pick, or several with `selectionMode: "multiple"`.
+ * The keys move as a `Listbox`'s do, typeahead matches the first column, and Enter or Space
+ * picks or toggles the highlighted row. The wheel scrolls the rows and leaves the highlight.
  * @experimental
  */
 const Table: TableComponent = {
@@ -346,6 +499,9 @@ const Table: TableComponent = {
   },
   Content(...args: Parameters<TableComponent["Content"]>) {
     return tableComponent().Content(...args)
+  },
+  Item(...args: Parameters<TableComponent["Item"]>) {
+    return tableComponent().Item(...args)
   },
 }
 

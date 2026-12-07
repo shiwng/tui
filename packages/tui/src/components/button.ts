@@ -1,8 +1,8 @@
 import { text } from "../app/frame.ts"
-import { mergeStyles } from "../app/theme.ts"
+import { instanceStyle, mergeStyles } from "../app/theme.ts"
 import { definePrimitive, type PrimitiveContext, type RootProps } from "../primitive/primitive.ts"
 import type { Key } from "../terminal/keys.ts"
-import { truncate } from "../text/text.ts"
+import { truncate, widthOf } from "../text/text.ts"
 import { pressesKey, skippable } from "./control.ts"
 
 type ButtonState = Record<string, never>
@@ -10,7 +10,7 @@ const EMPTY_STATE: ButtonState = {}
 
 /** @experimental */
 interface ButtonProps extends RootProps {
-  /** Whether it takes keys and clicks. A disabled button draws muted and Tab skips it. */
+  /** Whether it takes keys and clicks. A disabled button draws with the `disabled` role and Tab skips it. */
   disabled?: boolean
   /** Enter or Space while focused, or a click. `key` is null when the program or an agent presses it. */
   onPress?: (key: Key | null) => void
@@ -66,15 +66,34 @@ function createButton() {
       const off = slot("content", { draw: (part) => drawButton(part) })
       type ButtonPart = Parameters<typeof live>[0]
       function drawButton(part: ButtonPart) {
-        const theme = part.frame.theme
-        const label = truncate(part.props.label ?? "", Math.max(0, part.rect.columns - 4))
-        const style =
+        const theme = part.theme
+        const { buttonStart, buttonEnd } = part.glyphs
+        const pad = " ".repeat(part.spacing.padding)
+        const label = truncate(
+          part.props.label ?? "",
+          Math.max(
+            0,
+            part.rect.columns -
+              widthOf(buttonStart) -
+              widthOf(buttonEnd) -
+              part.spacing.padding * 2,
+          ),
+        )
+        const base =
           part.props.disabled === true
-            ? theme.muted
+            ? theme.disabled
             : part.focused
               ? mergeStyles(theme.primary, theme.highlight)
               : theme.primary
-        text(part.frame, part.rect.x, part.rect.y, `[ ${label} ]`, style, part.rect)
+        const style = part.props.style ? instanceStyle(base, part.props.style) : base
+        text(
+          part.frame,
+          part.rect.x,
+          part.rect.y,
+          buttonStart + pad + label + pad + buttonEnd,
+          style,
+          part.rect,
+        )
       }
       return { Root, Content: skippable(live, off) }
     },

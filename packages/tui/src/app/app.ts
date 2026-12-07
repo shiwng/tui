@@ -25,6 +25,7 @@ import {
 import type { Rect } from "../cells/cells.ts"
 import {
   bindTerminal,
+  type MouseOptions,
   type PixelSize,
   plainOutput,
   type SignalName,
@@ -34,6 +35,8 @@ import {
 import type { AgentApp } from "../agent/agent.ts"
 import { takeControlledChange } from "../primitive/primitive.ts"
 import { createFrame, type Focusable, type Frame } from "./frame.ts"
+import { defaultGlyphs, type Glyphs, mergeGlyphs } from "./glyphs.ts"
+import { defaultSpacing, mergeSpacing, type Spacing } from "./spacing.ts"
 import { defaultTheme, type Theme } from "./theme.ts"
 
 /**
@@ -61,6 +64,10 @@ interface AppOptions {
   colors?: ColorDepth
   /** The styles components draw with; `defaultTheme` when it isn't given. */
   theme?: Theme
+  /** The glyphs components draw with, over `defaultGlyphs`: only the ones the app changes. */
+  glyphs?: Partial<Glyphs>
+  /** The spacing components draw with, over `defaultSpacing`: only what the app changes. */
+  spacing?: Partial<Spacing>
   /**
    * Draws inline in this many rows below the cursor, under what the terminal already shows,
    * instead of on the alternate screen: a command's prompt or progress. Its last frame stays when
@@ -80,23 +87,37 @@ interface AppOptions {
    */
   heldKeys?: boolean
   /**
-   * Takes the mouse, on the alternate screen: a click focuses the part under it and presses an
-   * item, and `frame.pointer` follows it. The wheel scrolls the nearest scrollable part under it
+   * How much of the mouse the app takes on the alternate screen.
+   *
+   * `true` takes all of it: a click focuses the part under it and presses an item, and
+   * `frame.pointer` follows the pointer. The wheel scrolls the nearest scrollable part under it
    * (a `ScrollArea`, `Listbox`, `Table` or `Tree`), without moving the focus or the selection, and
    * bubbles to the scrollable part around it when it's at an end. What no part takes goes to
-   * `keys`, as a `mouse` key. The terminal's own selection then needs Shift held, in most
-   * terminals.
+   * `keys`, as a `mouse` key.
+   *
+   * `{ motion: false }` takes clicks and the wheel only; pointer moves and drags don't arrive.
+   * Selecting text needs the terminal's override key: Shift in most terminals, Option in iTerm2
+   * and Terminal.app.
+   *
+   * `false`, the default, keeps the terminal's own selection on a plain drag and leaves alternate
+   * scroll on: the wheel arrives as Up/Down (and Left/Right) arrow keys, so the focused part
+   * scrolls or moves its highlight. The terminal reports no pointer position, so the part with
+   * the focus moves, not the part under the pointer. xterm, Ghostty, iTerm2, kitty, and WezTerm
+   * provide this; Terminal.app has a profile setting, Scroll alternate screen, instead.
+   *
+   * A view can change capture while it runs by setting `frame.mouse`.
    */
-  mouse?: boolean
+  mouse?: boolean | MouseOptions
   /**
    * Rows a wheel report scrolls a view: 3 unless set. A `ScrollArea`'s own `wheelRows` takes
    * precedence.
    */
   wheelRows?: number
   /**
-   * Turns the wheel into the arrow keys for every part, as earlier versions did: over a `Listbox`
-   * it moves the highlight. Parts can also opt in with their own `wheelAsArrows`. False unless
-   * set.
+   * Turns wheel reports into the arrow keys for every part, as earlier versions did: over a
+   * `Listbox` it moves the highlight. Parts can also opt in with their own `wheelAsArrows`.
+   * False unless set. With the mouse off (`false`), the terminal already sends the wheel as arrow
+   * keys, so this changes nothing there.
    */
   wheelAsArrows?: boolean
   /**
@@ -209,6 +230,7 @@ function sameBytes(first: Uint8Array, second: Uint8Array) {
 // How long after a frame that asked for another, with `animate`, the next is drawn.
 const ANIMATION_INTERVAL = 1000 / 60
 // Frames kept to measure `fps`: enough for 240 a second.
+const SYNC_START = "\x1b[?2026h"
 const FPS_WINDOW = 240
 // How many focus callbacks one redirect chain may add before a step rolls back.
 const FOCUS_HOPS = 8
@@ -233,6 +255,8 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       scheduled?.()
     },
     options.theme ?? defaultTheme,
+    mergeGlyphs(defaultGlyphs, options.glyphs),
+    mergeSpacing(defaultSpacing, options.spacing),
   )
 
   frame.animate = () => {
@@ -515,6 +539,8 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     frame.privateParts.length = 0
     frame.regions.length = 0
     frame.owner = ""
+    frame.blocked = false
+    frame.keysHandler = null
     frame.animating = false
     const before = frame.focused
     const trapsBefore = openTraps
@@ -673,7 +699,8 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     return item.name === "shift" || item.name === "ctrl" || item.name === "alt"
   }
 
-  frame.mouse = options.mouse === true
+  frame.mouse =
+    options.mouse === true || (typeof options.mouse === "object" && options.mouse !== null)
   frame.wheelRows = positive(options.wheelRows, 3)
 
   /** A mouse key: to the part under it, from the top, then the app's keys. */
@@ -690,8 +717,7 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
         if (!region || (trapping && !region.trapped) || !inside(region.rect, mouse.x, mouse.y)) {
           continue
         }
-        const owner = region.owner ? targetOf(region.owner) : undefined
-        if (owner?.disabled) {
+        if (region.disabled) {
           continue
         }
         if (region.wheel?.(item) || region.mouse?.(item)) {
@@ -711,22 +737,28 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
         continue
       }
       const click = mouse.action === "press" && mouse.button === "left"
-      const owner = region.owner ? targetOf(region.owner) : undefined
-      if (click && region.owner && !owner?.disabled) {
+      if (click && region.owner && !region.disabled) {
         focus(region.owner, "click")
       }
-      if (!owner?.disabled && region.mouse?.(item)) {
+      if (!region.disabled && region.mouse?.(item)) {
         frame.redraw()
         return COMPONENT
       }
-      if (click && !owner?.disabled && (region.owner || region.press)) {
+      if (click && !region.disabled && (region.owner || region.press)) {
         region.press?.(item)
         frame.redraw()
         return COMPONENT
       }
       const arrow = ARROWS[mouse.action]
-      if (arrow && region.owner && !owner?.disabled) {
-        if (owner?.keys(arrowKey(arrow))) {
+      if (arrow && !region.disabled) {
+        const owner = region.owner ? targetOf(region.owner) : undefined
+        // The part under the pointer first, focused or not, then the part it is drawn in. A
+        // focusable part's region and its owner share one handler, so it runs once.
+        if (region.keys?.(arrowKey(arrow))) {
+          frame.redraw()
+          return COMPONENT
+        }
+        if (owner && owner.keys !== region.keys && owner.keys(arrowKey(arrow))) {
           frame.redraw()
           return COMPONENT
         }
@@ -884,6 +916,9 @@ function runApp(options: AppOptions) {
   const started = performance.now()
   const clock = () => performance.now() - started
   const loop = createLoop(options, columns, rows, clock)
+  // The capture to ask for when a view turns the mouse on: the app's setting, or all motion.
+  const capture = options.mouse === undefined || options.mouse === false ? true : options.mouse
+  let wantedMouse = loop.frame.mouse
   const plain = plainOutput(
     process.env,
     options.output ? options.output.isTTY === true : process.stdout.isTTY === true,
@@ -941,6 +976,11 @@ function runApp(options: AppOptions) {
       loop.frame.fps = measure(clock())
       loop.draw()
     }
+    // A view that changed `frame.mouse` while drawing switches capture after the frame.
+    if (loop.frame.mouse !== wantedMouse) {
+      wantedMouse = loop.frame.mouse
+      terminal.setMouse(wantedMouse ? capture : false)
+    }
     if (!loop.takeFrame()) {
       return
     }
@@ -952,7 +992,12 @@ function runApp(options: AppOptions) {
     if (!plain) {
       const graphics = loop.frame.graphicsOut
       if (graphics.length) {
-        terminal.write(graphics.join(""))
+        // One update with the frame's cells, which end it: an image is never shown replaced
+        // but not yet placed.
+        terminal.write(SYNC_START)
+        for (const piece of graphics) {
+          terminal.write(piece)
+        }
         graphics.length = 0
       }
     }
@@ -1123,7 +1168,7 @@ function runApp(options: AppOptions) {
     inline,
     plain,
     keyEvents: options.heldKeys ?? false,
-    mouse: options.mouse === true && !inline,
+    mouse: inline ? false : (options.mouse ?? false),
     onSignal: options.onSignal,
     onSignalStart: halt,
     onKey: (item) => {
@@ -1362,7 +1407,16 @@ function createTestApp(
       settle()
     },
     /** What images sent the terminal, and empties it: their data and placements. */
-    graphics: () => loop.frame.graphicsOut.splice(0).join(""),
+    graphics: () => {
+      let out = ""
+      for (const piece of loop.frame.graphicsOut.splice(0)) {
+        // In runs short enough to pass as arguments.
+        for (let at = 0; at < piece.length; at += 8192) {
+          out += String.fromCharCode(...piece.subarray(at, at + 8192))
+        }
+      }
+      return out
+    },
     /** What the app put on the clipboard, oldest first. */
     copied: () => copied.slice(),
     /**

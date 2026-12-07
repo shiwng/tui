@@ -34,7 +34,7 @@ Checks any number of items.
 | `loop`                              | Whether moving past either end goes around. True unless set.                                               |
 | `onSubmit(values, key)`             | Enter, typed on its own; `key` is null when the program or an agent submits. Without it, Enter checks too. |
 
-Parts: `Root`, `Content`. Space checks or unchecks the highlighted item.
+Parts: `Root`, `Content`, `Item`. Space checks or unchecks the highlighted item, and a click on an `Item` does too.
 
 ## Tabs
 
@@ -47,7 +47,7 @@ A row of tabs, one open at a time.
 | `onValueChange(value, details)` | Reasons: `list-navigation`, `item-press` (a click), or `imperative`. |
 | `loop`                          | Whether Left and Right wrap. True unless set.                        |
 
-Parts: `Root`, `List`. Left and Right open the tab beside it, Home and End the first and last. The view draws what `root.api.value()` says is open.
+Parts: `Root`, `List`, `Item`. A click on an `Item` opens its tab. Left and Right open the tab beside it, Home and End the first and last. The view draws what `root.api.value()` says is open.
 
 ## Table
 
@@ -63,7 +63,7 @@ Rows and columns, with the highlighted row picked.
 | `onHighlight(value, details)`       | Reasons: `list-navigation` or `imperative`.                            |
 | `loop`                              | Whether moving past either end goes around. True unless set.           |
 
-Parts: `Root`, `Content`. `Content` draws the header row, then the rows and columns.
+Parts: `Root`, `Content`, `Item`. `Content` draws the header row, then each row as an `Item`; a click on one picks it.
 
 ## Input
 
@@ -135,19 +135,21 @@ Every change callback receives `details` after the new value.
 
 `runApp(options)` starts an app in the terminal and returns immediately. The app runs until it calls `stop` or `exit`, or until Ctrl+C when nothing else takes the key. Redraws are coalesced: any number of changes in one turn of the event loop draw one frame.
 
-| Option     | Type                                  | Description                                                                             |
-| ---------- | ------------------------------------- | --------------------------------------------------------------------------------------- |
-| `view`     | `(frame: Frame) => void`              | Draws the whole screen. Called again for every frame that changed.                      |
-| `keys`     | `(key: Key, frame: Frame) => boolean` | Keys no focused part took. Return `true` when handled.                                  |
-| `output`   | `TerminalOutput`                      | Where frames and control sequences go. `process.stdout` by default.                     |
-| `input`    | `TerminalInput`                       | Where keys come from. `process.stdin` by default.                                       |
-| `colors`   | `ColorDepth`                          | Colors to draw in. Read from the environment by default.                                |
-| `theme`    | `Theme`                               | The styles components draw with. `defaultTheme` when it is not given.                   |
-| `rows`     | `number`                              | Draws inline in this many rows below the cursor, instead of on the alternate screen.    |
-| `fps`      | `number`                              | Draws this many frames a second. Without it, the app draws only when something changes. |
-| `heldKeys` | `boolean`                             | Tracks which keys are down for `frame.held`.                                            |
-| `mouse`    | `boolean`                             | Takes the mouse on the alternate screen.                                                |
-| `agent`    | `AppAgent`                            | Lets agents use the app. `agentServer` from `tui/agent` makes one.                      |
+| Option     | Type                                  | Description                                                                                                     |
+| ---------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `view`     | `(frame: Frame) => void`              | Draws the whole screen. Called again for every frame that changed.                                              |
+| `keys`     | `(key: Key, frame: Frame) => boolean` | Keys no focused part took. Return `true` when handled.                                                          |
+| `output`   | `TerminalOutput`                      | Where frames and control sequences go. `process.stdout` by default.                                             |
+| `input`    | `TerminalInput`                       | Where keys come from. `process.stdin` by default.                                                               |
+| `colors`   | `ColorDepth`                          | Colors to draw in. Read from the environment by default.                                                        |
+| `theme`    | `Theme`                               | The styles components draw with. `defaultTheme` when it is not given.                                           |
+| `glyphs`   | `Partial<Glyphs>`                     | The characters components draw with, over `defaultGlyphs`.                                                      |
+| `spacing`  | `Partial<Spacing>`                    | The cells components leave between their parts, over `defaultSpacing`.                                          |
+| `rows`     | `number`                              | Draws inline in this many rows below the cursor, instead of on the alternate screen.                            |
+| `fps`      | `number`                              | Draws this many frames a second. Without it, the app draws only when something changes.                         |
+| `heldKeys` | `boolean`                             | Tracks which keys are down for `frame.held`.                                                                    |
+| `mouse`    | `boolean \| { motion?: boolean }`     | Takes clicks, moves and the wheel, or clicks and the wheel; false leaves native selection and alternate scroll. |
+| `agent`    | `AppAgent`                            | Lets agents use the app. `agentServer` from `tui/agent` makes one.                                              |
 
 The returned app has `frame`, `stop()`, `exit(code?)`, `done()`, `redraw()`, `settle()`, `press(shortcut)`, `type(text)`, and `screen()`. `done()` returns a promise that settles with the code the app stopped with.
 
@@ -194,6 +196,14 @@ Each key is drawn before the next one is sent, as a terminal would show it.
 ## Theme
 
 A `Theme` maps roles to styles: `primary`, `success`, `destructive`, `muted`, `highlight`, `selected`, `code`, `link`, `heading`, `border`, and `match`. `defaultTheme` uses the terminal's palette and follows its light or dark theme. `mergeStyles(under, over)` puts one style over another, each of `over`'s settings replacing `under`'s.
+
+## Glyphs
+
+`Glyphs` names the characters components draw with: `checked` and `unchecked`, `radioOn` and `radioOff`, `switchOn` and `switchOff`, `expanded` and `collapsed`, `selectOpen` and `selectClosed`, `selected`, `check`, `sliderFilled`, `sliderEmpty` and `sliderKnob`, `scrollThumb` and `scrollTrack`, `buttonStart` and `buttonEnd`, and `border`, a box border name. Pass the ones to change as `glyphs` to `runApp` for the app, or to a component's root for one instance. `asciiGlyphs` is a full set in plain ASCII.
+
+## Spacing
+
+`Spacing` is `gap` (between a mark and its label), `padding` (either side of a button's label, a tab's, and a list row's), `indent` (each level of a tree), and `columnGap` (between a table's columns); `defaultSpacing` is `{ gap: 1, padding: 1, indent: 2, columnGap: 1 }`. Pass the ones to change as `spacing` to `runApp`, or to a component's root for one instance. `Slider` takes `format` and `showValue`, `ScrollArea` takes `scrollbar: false`, and a `Dialog` with `glyphs: { border: "none" }` draws no box.
 
 ## Custom components
 

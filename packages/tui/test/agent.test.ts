@@ -88,9 +88,15 @@ test("a snapshot lists the components with their state, items and actions", () =
   const list = components[1]
   assert.equal(list.component, "listbox")
   assert.equal(list.label, "Files")
-  assert.deepEqual(list.state, { value: "", highlighted: "readme" })
+  assert.deepEqual(list.state, {
+    value: "",
+    highlighted: "readme",
+    selectedValues: [],
+    selectionMode: "single",
+    disabled: false,
+  })
   assert.deepEqual(list.items, files)
-  assert.deepEqual(list.actions, ["select", "highlight"])
+  assert.deepEqual(list.actions, ["select", "toggle", "highlight"])
   assert.equal(components[0].focused, true)
   assert.equal(screen[1], " README.md")
 })
@@ -211,7 +217,7 @@ test("a step that can't run says why, and the steps after it don't run", () => {
   assert.equal(state.file, "")
   assert.match(
     agent.act({ steps: [{ ref: "files", action: "explode", args: [] }] }).error,
-    /listbox has no action "explode"; it has select, highlight, focus, press, type/,
+    /listbox has no action "explode"; it has select, toggle, highlight, focus, press, type/,
   )
   assert.equal(
     agent.act({ steps: [{ ref: "nowhere", action: "focus", args: [] }] }).error,
@@ -1193,4 +1199,61 @@ test("dialog restoration keeps the restore reason", () => {
   assert.deepEqual(childReasons, ["auto"])
   assert.equal(agent.act({ steps: [{ ref: "dialog", action: "close", args: [] }] }).ok, true)
   assert.deepEqual(backgroundReasons, ["restore"])
+})
+
+test("act redacts a secret change when its component hides in the change", () => {
+  const state = { show: true, token: "" }
+  const app = createTestApp({
+    columns: 20,
+    rows: 2,
+    view: (frame: Frame) => {
+      if (!state.show) {
+        text(frame, 0, 0, "hidden")
+        return
+      }
+      Input.Root(
+        frame,
+        {
+          id: "token",
+          label: "Token",
+          agent: "secret",
+          value: state.token,
+          onValueChange: (value) => {
+            state.token = value
+            state.show = false
+          },
+        },
+        (root) => Input.Field(root, { ...frame.rect, rows: 1 }),
+      )
+    },
+  })
+  const result = createAgent(app).act({
+    steps: [{ ref: "token", action: "setValue", args: ["hunter2"] }],
+  })
+  assert.equal(result.ok, true, result.error)
+  assert.deepEqual(result.changes, [{ ref: "token", key: "value", value: "[redacted]" }])
+})
+
+test("act still reports a visible component's change in plain text", () => {
+  const state = { token: "" }
+  const app = createTestApp({
+    columns: 20,
+    rows: 2,
+    view: (frame: Frame) =>
+      Input.Root(
+        frame,
+        {
+          id: "name",
+          value: state.token,
+          onValueChange: (value) => {
+            state.token = value
+          },
+        },
+        (root) => Input.Field(root, { ...frame.rect, rows: 1 }),
+      ),
+  })
+  const result = createAgent(app).act({
+    steps: [{ ref: "name", action: "setValue", args: ["plain"] }],
+  })
+  assert.deepEqual(result.changes, [{ ref: "name", key: "value", value: "plain" }])
 })

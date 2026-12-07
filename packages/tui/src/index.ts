@@ -19,7 +19,7 @@ export { type Color, createStyles, type StyleInput, type Styles } from "./cells/
 export { type Border, drawBox } from "./draw/box.ts"
 export { type Canvas, type CanvasMode, createCanvas, drawCanvas } from "./draw/canvas.ts"
 export { type Chart, type ChartOptions, type ChartSeries, createChart } from "./draw/chart.ts"
-export { createImage, drawImage, type Image } from "./draw/image.ts"
+export { createImage, drawImage, freeImage, type Image, updateImage } from "./draw/image.ts"
 export { drawShader, rgb, type Shade } from "./draw/shader.ts"
 export { createFilter, drawMatches, type Filter, findMatch } from "./search/filter.ts"
 export {
@@ -80,6 +80,7 @@ export {
 } from "./keymap/keymap.ts"
 export {
   bindTerminal,
+  type MouseOptions,
   type PixelSize,
   type SignalName,
   type Terminal,
@@ -104,7 +105,16 @@ export {
   text,
 } from "./app/frame.ts"
 export { type AppAgent, type AppOptions, createTestApp, runApp, type TestCell } from "./app/app.ts"
-export { defaultTheme, mergeStyles, type Theme } from "./app/theme.ts"
+export { classicTheme, defaultTheme, mergeStyles, mergeThemes, type Theme } from "./app/theme.ts"
+export {
+  asciiGlyphs,
+  classicGlyphs,
+  defaultGlyphs,
+  type Glyphs,
+  mergeGlyphs,
+} from "./app/glyphs.ts"
+export { classic } from "./app/classic.ts"
+export { defaultSpacing, mergeSpacing, type Spacing } from "./app/spacing.ts"
 export {
   type ChangeDetails,
   type ChangeSource,
@@ -120,6 +130,11 @@ export {
   type RootProps,
 } from "./primitive/primitive.ts"
 export { createListNavigation, type ListNavigationOptions } from "./behaviors/list-navigation.ts"
+export {
+  createSelection,
+  type SelectionMode,
+  type SelectionOptions,
+} from "./behaviors/selection.ts"
 export {
   anchoredOffset,
   type ScrollAnchor,

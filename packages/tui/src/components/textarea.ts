@@ -1,4 +1,5 @@
 import { text } from "../app/frame.ts"
+import { instanceStyle } from "../app/theme.ts"
 import { scrollIntoView } from "../behaviors/scroll.ts"
 import { createTextEditing, type TextEditReason } from "../behaviors/text-editing.ts"
 import {
@@ -9,7 +10,7 @@ import {
   type RootProps,
 } from "../primitive/primitive.ts"
 import { type Key, matchesShortcut } from "../terminal/keys.ts"
-import { clusterAt, clusterEnd, clusterWidth, widthOf } from "../text/text.ts"
+import { clusterAt, clusterEnd, clusterWidth, isBreakingSpace, widthOf } from "../text/text.ts"
 
 /** @experimental */
 interface TextareaProps extends RootProps {
@@ -72,7 +73,7 @@ function layout(value: string, columns: number) {
       const packed = clusterAt(value, at)
       const end = clusterEnd(packed)
       const width = clusterWidth(packed)
-      const space = value.charCodeAt(at) === 0x20
+      const space = isBreakingSpace(value.slice(at, end))
       if (used + width > room && !space && at > rowStart) {
         const cut = breakAt > rowStart ? breakAt : at
         rows.push({ start: rowStart, end: cut })
@@ -356,18 +357,27 @@ function createTextarea() {
           field.state.columns = Math.max(1, columns)
           const placeholder = field.props.placeholder ?? ""
           if (!value && placeholder) {
-            text(field.frame, x, y, placeholder, field.frame.theme.muted, field.rect)
+            const muted = field.props.disabled === true ? field.theme.disabled : field.theme.muted
+            text(
+              field.frame,
+              x,
+              y,
+              placeholder,
+              field.props.style ? instanceStyle(muted, field.props.style) : muted,
+              field.rect,
+            )
           }
           const rows = layout(value, columns)
           const at = rowOf(rows, cursor)
           const offset = scrollIntoView(field.state.offset, at, field.rect.rows, rows.length)
           field.state.offset = offset
-          const theme = field.frame.theme
-          const style = field.props.disabled
-            ? theme.muted
-            : field.props.error
-              ? theme.destructive
-              : field.style
+          const theme = field.theme
+          const style =
+            field.props.disabled === true
+              ? instanceStyle(theme.disabled, field.props.style ?? {})
+              : field.props.error
+                ? theme.destructive
+                : field.style
           for (let row = 0; row < field.rect.rows && offset + row < rows.length; row++) {
             const { start, end } = rows[offset + row]
             text(field.frame, x, y + row, value.slice(start, end), style, field.rect)

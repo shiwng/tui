@@ -825,6 +825,14 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       }
       break
     }
+    // A dialog's keys can move the focus while forwarding a key. The agent step's policy must
+    // allow the part that would take it now, not only the focus deliver() started with.
+    if (frame.keysFirstAllowed) {
+      const current = frame.focusables.find((candidate) => candidate.id === frame.focused)
+      if (current && !frame.keysFirstAllowed(current.root)) {
+        return UNHANDLED
+      }
+    }
     if ((item.name === "tab" && !item.ctrl && !item.alt) || matchesShortcut(item, "shift+tab")) {
       // A part that takes Tab gets it first, for tab insertion or completion.
       const current = eligible().find((candidate) => candidate.id === frame.focused)

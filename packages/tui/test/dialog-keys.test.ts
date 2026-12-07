@@ -277,3 +277,48 @@ test("an agent's policy keeps a denied dialog open on Escape", () => {
   const dialog = agent.snapshot().components.find((component) => component.ref === "dialog")
   assert.equal(dialog?.state.open, true)
 })
+
+test("a keys handler can't forward a key onto a part the step doesn't allow", () => {
+  const allowed: string[] = []
+  const denied: string[] = []
+  const app = createTestApp({
+    columns: 24,
+    rows: 8,
+    view: (frame) => {
+      Dialog.Root(
+        frame,
+        {
+          id: "dialog",
+          defaultOpen: true,
+          keys: (key) => {
+            if (key.name === "char" && key.text === "x") {
+              frame.focus("denied")
+            }
+            return false
+          },
+        },
+        (root) =>
+          Dialog.Content(root, frame.rect, (content) => {
+            const first = inset(content.rect, [1, 1])
+            Input.Root(
+              content.frame,
+              { id: "allowed", onValueChange: (value) => allowed.push(value) },
+              (input) => Input.Field(input, first),
+            )
+            Input.Root(
+              content.frame,
+              { id: "denied", onValueChange: (value) => denied.push(value) },
+              (input) => Input.Field(input, { ...first, y: first.y + 2 }),
+            )
+          }),
+      )
+    },
+  })
+  const agent = createAgent(app, { allow: (action) => action.ref !== "denied" })
+  // The dialog is allowed and moves the focus to the denied input while forwarding the key.
+  const result = agent.act({ steps: [{ ref: "allowed", action: "type", args: ["x"] }] })
+  assert.deepEqual(denied, [], "the denied input did not take the forwarded key")
+  assert.deepEqual(allowed, [])
+  assert.equal(result.ok, false, "the step is refused rather than leaving focus on the denied part")
+  assert.equal(app.focused(), "allowed/field")
+})

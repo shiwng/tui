@@ -829,7 +829,12 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     }
     const trap = frame.traps[frame.traps.length - 1]
     if (trap) {
-      if (trap(item)) {
+      // The trap's own keys, such as Escape closing a dialog, belong to a component the agent's
+      // step must allow, like its keys-first handler.
+      const trapId = frame.trapIds[frame.trapIds.length - 1] ?? ""
+      const owner = trapId.slice(0, trapId.lastIndexOf("/"))
+      const allowed = !frame.keysFirstAllowed || (owner !== "" && frame.keysFirstAllowed(owner))
+      if (allowed && trap(item)) {
         frame.redraw()
         return APP
       }

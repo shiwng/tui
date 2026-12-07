@@ -241,3 +241,39 @@ test("an agent's policy gates a dialog's own keys as well as its parts", () => {
   assert.deepEqual(typed, ["x", "xy"])
   assert.deepEqual(seen, [])
 })
+
+test("an agent's policy keeps a denied dialog open on Escape", () => {
+  const closes: string[] = []
+  let open = true
+  const app = createTestApp({
+    columns: 24,
+    rows: 6,
+    view: (frame) => {
+      Dialog.Root(
+        frame,
+        {
+          id: "dialog",
+          open,
+          onOpenChange: (next, details) => {
+            open = next
+            closes.push(`${next} ${details.reason}`)
+          },
+          keys: () => false,
+        },
+        (root) =>
+          Dialog.Content(root, frame.rect, (content) => {
+            Input.Root(content.frame, { id: "name" }, (input) =>
+              Input.Field(input, inset(content.rect, [1, 1])),
+            )
+          }),
+      )
+    },
+  })
+  const agent = createAgent(app, { allow: (action) => action.ref !== "dialog" })
+  // Escape reaches the allowed input; the denied dialog's own dismiss stays closed to the step.
+  const pressed = agent.act({ steps: [{ ref: "", action: "press", args: ["escape"] }] })
+  assert.equal(pressed.ok, true, pressed.error)
+  assert.deepEqual(closes, [])
+  const dialog = agent.snapshot().components.find((component) => component.ref === "dialog")
+  assert.equal(dialog?.state.open, true)
+})

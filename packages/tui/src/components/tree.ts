@@ -1,5 +1,5 @@
 import { text } from "../app/frame.ts"
-import { mergeStyles } from "../app/theme.ts"
+import { mergeStyles, resting } from "../app/theme.ts"
 import { createListNavigation } from "../behaviors/list-navigation.ts"
 import {
   anchoredOffset,
@@ -9,6 +9,7 @@ import {
   wheelOffset,
   wheelSteps,
 } from "../behaviors/scroll.ts"
+import type { ListKeysProps } from "../behaviors/list-keys.ts"
 import { createTypeahead } from "../behaviors/typeahead.ts"
 import type { StyleInput } from "../cells/style.ts"
 import {
@@ -52,7 +53,7 @@ interface TreeRow {
 }
 
 /** @experimental */
-interface TreeProps extends RootProps {
+interface TreeProps extends RootProps, ListKeysProps {
   /** The root nodes. Children are drawn under a node while it's expanded. */
   items?: readonly TreeItem[]
   /** The expanded nodes' values, controlled. */
@@ -167,6 +168,8 @@ function createTree() {
       let cachedRows: readonly TreeRow[] = []
       let cachedValues: readonly string[] = []
       let cachedByValue = new Map<string, TreeRow>()
+      let cachedParentGeneration = -1
+      let cachedParents = new Map<string, string>()
       function items() {
         return context.props().items ?? NO_ITEMS
       }
@@ -222,10 +225,59 @@ function createTree() {
         }
         return undefined
       }
-      /** The highlighted row, or the first when none is. */
+      /**
+       * Each node's parent, from a walk of the whole tree. Built once for the frame that needs
+       * it, so a redraw stays linear in the tree rather than in the rows times the tree.
+       */
+      function parents() {
+        const generation = context.generation()
+        if (generation !== cachedParentGeneration) {
+          cachedParentGeneration = generation
+          const map = new Map<string, string>()
+          const pending = [...items()]
+          const seen = new Set<TreeItem>()
+          while (pending.length) {
+            const item = pending.pop()
+            if (!item || seen.has(item)) {
+              continue
+            }
+            seen.add(item)
+            for (const child of item.children ?? NO_ITEMS) {
+              if (!map.has(child.value)) {
+                map.set(child.value, item.value)
+              }
+              pending.push(child)
+            }
+          }
+          cachedParents = map
+        }
+        return cachedParents
+      }
+      /** The nearest node above `value` that is a visible row, or `""` when there is none. */
+      function visibleAbove(value: string) {
+        const up = parents()
+        let above = up.get(value)
+        for (let steps = 0; above !== undefined && steps < up.size; steps++) {
+          if (row(above)) {
+            return above
+          }
+          above = up.get(above)
+        }
+        return ""
+      }
+      /**
+       * The highlighted row. When it's inside a folded branch, the branch's row; when it isn't
+       * in the tree, the first row.
+       */
       function current() {
         const chosen = state.highlighted.get()
-        return row(chosen) ? chosen : (values()[0] ?? "")
+        if (chosen === "") {
+          return values()[0] ?? ""
+        }
+        if (row(chosen)) {
+          return chosen
+        }
+        return visibleAbove(chosen) || (values()[0] ?? "")
       }
       function labelOf(value: string) {
         return row(value)?.label ?? value
@@ -239,7 +291,13 @@ function createTree() {
           return false
         }
         const next = nextOpen ? [...was, value] : was.filter((candidate) => candidate !== value)
-        return state.expanded.set(next, reason, key)
+        const changed = state.expanded.set(next, reason, key)
+        // Folding a branch over the highlighted row leaves the highlight on the branch.
+        const at = state.highlighted.get()
+        if (!nextOpen && at !== "" && !row(at) && current() !== at) {
+          state.highlighted.set(current(), reason, key)
+        }
+        return changed
       }
       function moveTo(value: string, reason: string, key: Key | null) {
         const changed = state.highlighted.set(value, reason, key)
@@ -302,12 +360,19 @@ function createTree() {
           moveTo(moved, "list-navigation", key)
           return true
         }
-        const found = typeahead.find(values(), labelOf, at, key)
-        if (found !== null) {
-          moveTo(found, "list-navigation", key)
-          return true
+        if (context.props().typeahead !== false) {
+          const found = typeahead.find(values(), labelOf, at, key)
+          if (found !== null) {
+            moveTo(found, "list-navigation", key)
+            return true
+          }
         }
-        const picks = key.name === "enter" || (key.name === "char" && key.text === " " && !key.ctrl)
+        const spaceSelects =
+          context.props().spaceSelects !== false &&
+          key.name === "char" &&
+          key.text === " " &&
+          !key.ctrl
+        const picks = key.name === "enter" || spaceSelects
         if (picks && key.alone && at) {
           select(at, key)
           return true
@@ -399,9 +464,12 @@ function createTree() {
           if (item.props.disabled === true) {
             return mergeStyles(selected, theme.disabled)
           }
-          return item.api.current() === item.value && item.focusWithin
+          if (item.api.current() !== item.value) {
+            return selected
+          }
+          return item.focusWithin
             ? mergeStyles(selected, theme.highlight)
-            : selected
+            : resting(theme, item.frame.tint, selected, item.props.style)
         },
         press: (item, key) => {
           const onRow = item.api.row(item.value)

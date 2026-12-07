@@ -229,6 +229,8 @@ interface Part<State, Api, Props> {
   core: Core<Props>
   /** @internal */
   trapped: boolean
+  /** @internal The names of the parts drawn inside this one in this frame. */
+  drew: string[]
 }
 
 /** @experimental */
@@ -456,6 +458,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       label: "",
       core,
       trapped: frame.trapDepth > 0,
+      drew: [],
     }
     const agent = definition.agent
     if (agent && props.agent !== "hidden") {
@@ -492,10 +495,12 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
         label: item.label || item.value,
         core,
         trapped,
+        drew: [],
       }
       if (options.present && !options.present(current)) {
         return
       }
+      parent.drew.push(name)
       const privacy = parent.props.agent
       if (privacy === "secret" || privacy === "hidden") {
         frame.privateParts.push({ rect, privacy })

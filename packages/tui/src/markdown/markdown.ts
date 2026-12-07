@@ -135,8 +135,18 @@ function completeTag(line: string) {
     if (at === attrAt || !/[A-Za-z_:]/.test(line[attrAt] ?? "")) {
       return false
     }
-    if (line[at] === "=") {
-      at++
+    let equals = at
+    while (
+      equals < line.length &&
+      (line[equals] === " " || line[equals] === "\t" || line[equals] === "\n")
+    ) {
+      equals++
+    }
+    if (line[equals] === "=") {
+      at = equals + 1
+      while (at < line.length && (line[at] === " " || line[at] === "\t" || line[at] === "\n")) {
+        at++
+      }
       const quote = line[at]
       if (quote === '"' || quote === "'") {
         at++
@@ -216,13 +226,47 @@ function tagClose(source: string, index: number) {
   return -1
 }
 
+/** The lowercased name of a tag's inside, or "" for a declaration, a comment or text. */
+function tagName(inner: string) {
+  const match = /^\/?([A-Za-z][A-Za-z0-9-]*)/.exec(inner)
+  return match ? (match[1] ?? "").toLowerCase() : ""
+}
+
+/** Whether a tag's inside is a closing tag. */
+function isClosingTag(inner: string) {
+  return inner.startsWith("/")
+}
+
+/** HTML elements that have no closing tag. */
+function isVoidTag(name: string) {
+  return /^(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/.test(name)
+}
+
+/** The names that have a closing tag somewhere in `source`, so an opening tag pairs with one. */
+function closingNames(source: string) {
+  const names = new Set<string>()
+  let at = 0
+  while (true) {
+    const found = source.indexOf("</", at)
+    if (found < 0) {
+      return names
+    }
+    const name = tagName(source.slice(found + 1, Math.min(source.length, found + 34)))
+    if (name) {
+      names.add(name)
+    }
+    at = found + 2
+  }
+}
+
 /** Whether a tag's inside starts with a tag name, a declaration, or a processing instruction. */
 function isTag(inner: string) {
-  return /^\/?[A-Za-z]/.test(inner) || inner.startsWith("!") || inner.startsWith("?")
+  return tagName(inner) !== "" || inner.startsWith("!") || inner.startsWith("?")
 }
 
 /** The text of a run of HTML: its tags dropped, and each `<br>` a line break. */
 function plainHtml(source: string) {
+  const closers = closingNames(source)
   let out = ""
   let index = 0
   while (index < source.length) {
@@ -249,8 +293,21 @@ function plainHtml(source: string) {
       index++
       continue
     }
-    if (/^\s*\/?\s*br(?:\s|\/|$)/i.test(inner)) {
+    const name = tagName(inner)
+    if (name === "br" && !isClosingTag(inner)) {
       out += "\n"
+    } else if (
+      isClosingTag(inner) ||
+      inner.startsWith("!") ||
+      inner.startsWith("?") ||
+      isVoidTag(name) ||
+      inner.trimEnd().endsWith("/") ||
+      closers.has(name)
+    ) {
+      // A tag this text pairs with, or one that needs no pair: drop it.
+    } else if (index > 0 && /[A-Za-z0-9]/.test(source[index - 1] ?? "")) {
+      // An unpaired tag inside a word is a literal comparison, as in `a<b>c`.
+      out += source.slice(index, close + 1)
     }
     index = close + 1
   }
@@ -266,6 +323,7 @@ function isAlphanumeric(char: string) {
  * strikethrough, links and autolinks, and backslash escapes. What doesn't close is text.
  */
 function inline(source: string, flags: number, out: Piece[]) {
+  const closers = closingNames(source)
   let plain = ""
   const flush = () => {
     if (plain) {
@@ -375,20 +433,35 @@ function inline(source: string, flags: number, out: Piece[]) {
           continue
         }
       }
+      // An autolink runs to the first `>`, so an apostrophe in its URL is not a quote.
+      const plainEnd = source.indexOf(">", index + 1)
+      const candidate = plainEnd > 0 ? source.slice(index + 1, plainEnd) : ""
+      if (/^[a-z][a-z0-9+.-]*:[^\s<>]+$/i.test(candidate)) {
+        flush()
+        out.push({ text: candidate, flags: flags | LINK, url: candidate })
+        index = plainEnd + 1
+        continue
+      }
       const end = tagClose(source, index)
       if (end >= 0) {
         const inner = source.slice(index + 1, end)
-        const url = inner
-        if (/^[a-z][a-z0-9+.-]*:[^\s<>]+$/i.test(url)) {
-          flush()
-          out.push({ text: url, flags: flags | LINK, url })
-          index = end + 1
-          continue
-        }
         if (isTag(inner)) {
-          if (/^\s*\/?\s*br(?:\s|\/|$)/i.test(inner)) {
+          const name = tagName(inner)
+          if (name === "br" && !isClosingTag(inner)) {
             flush()
             out.push({ text: "\n", flags })
+          } else if (
+            isClosingTag(inner) ||
+            inner.startsWith("!") ||
+            inner.startsWith("?") ||
+            isVoidTag(name) ||
+            inner.trimEnd().endsWith("/") ||
+            closers.has(name)
+          ) {
+            // A tag this text pairs with, or one that needs no pair: drop it.
+          } else if (index > 0 && /[A-Za-z0-9]/.test(source[index - 1] ?? "")) {
+            // An unpaired tag inside a word is a literal comparison, as in `a<b>c`.
+            plain += source.slice(index, end + 1)
           }
           index = end + 1
           continue

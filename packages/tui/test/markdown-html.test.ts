@@ -59,3 +59,18 @@ test("adversarial tags and huge HTML blocks parse in linear time", () => {
   const block = performance.now() - blockStart
   assert.ok(block < 2000, `100k-line block took ${Math.round(block)}ms`)
 })
+
+test("an unpaired tag inside a word is a literal comparison", () => {
+  assert.deepEqual(laid("a<b>c"), ["a<b>c"])
+  assert.deepEqual(laid("x<y>z"), ["x<y>z"])
+  assert.deepEqual(laid("<div>a<b>c</div>"), ["a<b>c"])
+  assert.deepEqual(laid("<b>bold</b>"), ["bold"])
+})
+
+test("an autolink keeps an apostrophe in its URL", () => {
+  assert.deepEqual(laid("<https://example.com/it's>"), ["https://example.com/it's"])
+})
+
+test("whitespace around an attribute's equals still starts an HTML block", () => {
+  assert.deepEqual(laid('<my-tag class = "x" data-y = "1">\n*text*\n</my-tag>'), ["*text*"])
+})

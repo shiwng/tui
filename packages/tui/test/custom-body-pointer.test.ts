@@ -202,3 +202,69 @@ test("a body that draws its own items keeps the precise hit areas", () => {
   app.click(1, 0)
   assert.equal(value, "a")
 })
+
+test("a text-only Table body ignores clicks on its header, even when scrolled", () => {
+  const rows = Array.from({ length: 10 }, (_, index) => ({
+    value: `row-${index}`,
+    cells: [`Row ${index}`],
+  }))
+  let value = ""
+  const app = createTestApp({
+    mouse: true,
+    columns: 10,
+    rows: 4,
+    view: (frame) =>
+      Table.Root(
+        frame,
+        {
+          columns: [{ label: "Name" }],
+          rows,
+          onValueChange: (next) => (value = next),
+        },
+        (root) =>
+          Table.Content(root, frame.rect, (content) => {
+            text(content.frame, 0, 0, "Name")
+            text(content.frame, 0, 1, "Row 0")
+            text(content.frame, 0, 2, "Row 1")
+            text(content.frame, 0, 3, "Row 2")
+          }),
+      ),
+  })
+  app.wheel(1, 2, "down")
+  app.click(1, 0)
+  assert.equal(value, "", "a header click never picks the row above the viewport")
+})
+
+test("an Item-drawing Table body also ignores clicks on its header", () => {
+  const rows = Array.from({ length: 10 }, (_, index) => ({
+    value: `row-${index}`,
+    cells: [`Row ${index}`],
+  }))
+  let value = ""
+  const app = createTestApp({
+    mouse: true,
+    columns: 10,
+    rows: 4,
+    view: (frame) =>
+      Table.Root(
+        frame,
+        {
+          columns: [{ label: "Name" }],
+          rows,
+          onValueChange: (next) => (value = next),
+        },
+        (root) =>
+          Table.Content(root, frame.rect, (content) => {
+            text(content.frame, 0, 0, "Name")
+            rows.slice(0, 3).forEach((row, index) =>
+              Table.Item(content, { x: 0, y: 1 + index, columns: 10, rows: 1 }, null, {
+                value: row.value,
+                label: row.cells[0] ?? "",
+              }),
+            )
+          }),
+      ),
+  })
+  app.click(1, 0)
+  assert.equal(value, "")
+})

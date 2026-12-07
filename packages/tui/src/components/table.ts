@@ -401,7 +401,8 @@ function createTable() {
             mouse?.action !== "press" ||
             mouse.button !== "left" ||
             content.props.disabled === true ||
-            content.drew.indexOf("item") >= 0
+            content.drew.indexOf("item") >= 0 ||
+            mouse.y <= content.rect.y
           ) {
             return false
           }

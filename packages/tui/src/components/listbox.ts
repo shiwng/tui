@@ -1,5 +1,5 @@
 import { text } from "../app/frame.ts"
-import { mergeStyles } from "../app/theme.ts"
+import { mergeStyles, resting } from "../app/theme.ts"
 import type { StyleInput } from "../cells/style.ts"
 import { createListNavigation } from "../behaviors/list-navigation.ts"
 import { createSelection, type SelectionMode } from "../behaviors/selection.ts"
@@ -11,6 +11,7 @@ import {
   wheelOffset,
   wheelSteps,
 } from "../behaviors/scroll.ts"
+import type { ListKeysProps } from "../behaviors/list-keys.ts"
 import { createTypeahead } from "../behaviors/typeahead.ts"
 import {
   type ChangeDetails,
@@ -32,7 +33,7 @@ interface ListboxItem {
 }
 
 /** @experimental */
-interface ListboxProps extends RootProps {
+interface ListboxProps extends RootProps, ListKeysProps {
   /** The items, drawn by `Content` when it's given no body. */
   items?: readonly ListboxItem[]
   /** The chosen item's value, controlled. */
@@ -225,12 +226,15 @@ function createListbox() {
           moveTo(moved, key)
           return true
         }
-        const found = typeahead.find(all, labelOf, at, key)
-        if (found !== null) {
-          moveTo(found, key)
-          return true
+        if (context.props().typeahead !== false) {
+          const found = typeahead.find(all, labelOf, at, key)
+          if (found !== null) {
+            moveTo(found, key)
+            return true
+          }
         }
         const space =
+          context.props().spaceSelects !== false &&
           key.name === "char" &&
           key.text === " " &&
           !key.alt &&
@@ -323,9 +327,12 @@ function createListbox() {
           if (item.props.disabled === true) {
             return mergeStyles(selected, theme.disabled)
           }
-          return item.api.current() === item.value && item.focusWithin
+          if (item.api.current() !== item.value) {
+            return selected
+          }
+          return item.focusWithin
             ? mergeStyles(selected, theme.highlight)
-            : selected
+            : resting(theme, item.frame.tint, selected, item.props.style)
         },
         press: (item, key) => {
           item.api.pick(item.value, key)

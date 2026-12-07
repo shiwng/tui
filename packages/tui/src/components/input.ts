@@ -64,6 +64,7 @@ function visible(value: string, start: number, columns: number) {
 function createInput() {
   return definePrimitive({
     name: "input",
+    raised: true,
     state: (context: PrimitiveContext<InputProps>) => {
       const initial = context.props().value ?? context.props().defaultValue ?? ""
       return {
@@ -181,6 +182,7 @@ function createInput() {
     }),
     slots: (slot, Root) => {
       const Field = slot("field", {
+        fill: true,
         focusable: (field) => field.props.disabled !== true && field.props.readOnly !== true,
         keys: (key, field) => field.api.edit(key) || (field.props.onKey?.(key) ?? false),
         mouse: (key, field) => {

@@ -130,9 +130,19 @@ function mergeStyles(under: StyleInput, over: StyleInput) {
  * so a list on a colored surface still shows where it is.
  */
 function instanceStyle(part: StyleInput, instance: StyleInput) {
-  const merged = mergeStyles(part, instance)
-  merged.bg = part.bg ?? instance.bg
-  return merged
+  // One literal in one key order: the background is the part's when it sets one, and every
+  // other setting is the instance's. Never create the style and then change a field.
+  return {
+    fg: instance.fg ?? part.fg,
+    bg: part.bg ?? instance.bg,
+    bold: instance.bold ?? part.bold,
+    dim: instance.dim ?? part.dim,
+    italic: instance.italic ?? part.italic,
+    underline: instance.underline ?? part.underline,
+    inverse: instance.inverse ?? part.inverse,
+    strikethrough: instance.strikethrough ?? part.strikethrough,
+    link: instance.link ?? part.link,
+  }
 }
 
 /** A channel of a color as a terminal answers with it, one to four hex digits, as 0 to 255. */
@@ -242,7 +252,26 @@ function mergeThemes(theme: Theme, over: Partial<Theme> | undefined): Theme {
       continue
     }
     if (merged === null) {
-      merged = { ...theme }
+      merged = {
+        primary: theme.primary,
+        success: theme.success,
+        destructive: theme.destructive,
+        muted: theme.muted,
+        highlight: theme.highlight,
+        selected: theme.selected,
+        code: theme.code,
+        link: theme.link,
+        heading: theme.heading,
+        border: theme.border,
+        match: theme.match,
+        disabled: theme.disabled,
+        hover: theme.hover,
+        active: theme.active,
+        warning: theme.warning,
+        info: theme.info,
+        selection: theme.selection,
+        focusBorder: theme.focusBorder,
+      }
     }
     merged[role] = mergeStyles(theme[role], style)
   }

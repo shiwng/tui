@@ -90,36 +90,10 @@ interface Frame {
    */
   surfaces: boolean
   /**
-   * @internal Whether a draw rested on a surface in a frame that couldn't record it: the answer
-   * has to draw the view to show it.
+   * @internal Whether the frame just drawn has anything whose look the surface changes: a
+   * raised part, or a row resting on it. The answer draws the view only when it does.
    */
-  surfaceStale: boolean
-  /**
-   * @internal Whether no draw has rested on a surface at all: recording stops, so an app with
-   * nothing raised costs nothing waiting for an answer it can't use.
-   */
-  surfaceNone: boolean
-  /**
-   * @internal When the app stops keeping the draws that depend on the surface, on its clock.
-   */
-  surfaceDeadline: number
-  /**
-   * @internal Whether the draws that depend on the surface are being kept: while the terminal
-   * hasn't said what its background is, and only for a moment after the app asks.
-   */
-  surfaceRecording: boolean
-  /**
-   * @internal The draws whose look depends on the surface, so the answer repaints them without
-   * drawing the view again. Null when no draw has asked for the surface.
-   */
-  surfaceDraws: (() => void)[] | null
-  /** @internal How many draws asked for the surface in this frame. */
-  surfaceReads: number
-  /**
-   * @internal Whether a part on the surface draws in a way the record can't paint again, such
-   * as a dialog's decorated fill: its answer draws the view again.
-   */
-  surfaceCompose: boolean
+  surfaceUsed: boolean
   /** The glyphs components draw with: the app's, or `defaultGlyphs`. */
   glyphs: Glyphs
   /** The spacing components draw with: the app's, or `defaultSpacing`. */
@@ -249,13 +223,7 @@ function createFrame(
     background: null,
     tint: null,
     surfaces: false,
-    surfaceStale: false,
-    surfaceNone: false,
-    surfaceDeadline: 0,
-    surfaceRecording: false,
-    surfaceDraws: null,
-    surfaceReads: 0,
-    surfaceCompose: false,
+    surfaceUsed: false,
     glyphs,
     spacing,
     rect: { x: 0, y: 0, columns: cells.columns, rows: cells.rows },

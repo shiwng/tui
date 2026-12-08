@@ -240,9 +240,6 @@ const SYNC_START = "\x1b[?2026h"
 const FPS_WINDOW = 240
 // How many focus callbacks one redirect chain may add before a step rolls back.
 const FOCUS_HOPS = 8
-// How long after it asks the terminal for its background the app keeps the draws that depend
-// on the surface. An app that never hears an answer stops recording here.
-const SURFACE_WINDOW = 250
 
 /**
  * The loop every app runs: draw, route keys to the focused part, draw again. Tab and Shift+Tab
@@ -267,7 +264,6 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     mergeGlyphs(defaultGlyphs, options.glyphs),
     mergeSpacing(defaultSpacing, options.spacing),
   )
-  frame.surfaceDeadline = SURFACE_WINDOW
 
   frame.animate = () => {
     frame.animating = true
@@ -537,14 +533,7 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
   function compose() {
     dirty = false
     unpainted = true
-    // Before the terminal says what its background is, keep the draws that change when it
-    // does, so its answer doesn't draw the whole view again. Once a frame has nothing on a
-    // surface, recording stops for good: such an app can't use the answer.
-    frame.surfaceRecording =
-      !frame.surfaceNone && frame.tint === null && frame.surfaces && clock() < frame.surfaceDeadline
-    frame.surfaceDraws = null
-    frame.surfaceReads = 0
-    frame.surfaceCompose = false
+    frame.surfaceUsed = false
     clear(cells)
     frame.focusables.length = 0
     frame.seen.clear()
@@ -637,9 +626,6 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     } else if (!focusHeld) {
       deliverFocus()
     }
-    if (frame.surfaceRecording && frame.surfaceDraws === null) {
-      frame.surfaceNone = true
-    }
   }
 
   /**
@@ -729,11 +715,6 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
   const surfaces =
     options.surfaces !== false && (options.colors ?? colorDepthOf(process.env)) === "truecolor"
   frame.surfaces = surfaces
-  /** Draws the cells again, without drawing the view that made them. */
-  function repaint() {
-    unpainted = true
-    scheduled?.()
-  }
   /** Takes the terminal's background, and the tint an `"auto"` surface is drawn in from it. */
   function setBackground(background: string | null) {
     if (background === null || background === frame.background) {
@@ -744,36 +725,12 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       return
     }
     frame.tint = surfaceFor(background)
-    const redraws = frame.surfaceDraws
-    const composeAgain = frame.surfaceCompose
-    const recording = frame.surfaceRecording
-    const stale = frame.surfaceStale
-    frame.surfaceDraws = null
-    frame.surfaceRecording = false
-    frame.surfaceStale = false
-    if (stale || composeAgain) {
-      // A draw rested on the surface after the record stopped, or a part's fill can't be
-      // painted under what it draws: draw the view once with the tint.
+    // What the surface changes is the view's own knowledge: a replay of parts can diverge
+    // from it. Draw the view once instead, on the next frame, and only when something in the
+    // frame rests on the surface.
+    if (frame.surfaceUsed) {
       frame.redraw()
-      return
     }
-    if (frame.surfaceNone) {
-      // Nothing on the view rests on a surface, so the answer changes no cell.
-      return
-    }
-    if (!recording) {
-      // The answer came after the app stopped keeping its draws: draw the view once.
-      frame.redraw()
-      return
-    }
-    if (redraws === null) {
-      return
-    }
-    // Only the parts whose look the surface changes: their cells, then the frame's diff.
-    for (const redraw of redraws) {
-      redraw()
-    }
-    repaint()
   }
 
   /** A mouse key: to the part under it, from the top, then the app's keys. */
@@ -1308,7 +1265,6 @@ function runApp(options: AppOptions) {
   // The answer comes as a key, whenever it comes: nothing waits for it. The Linux console
   // shows the question instead of answering it.
   if (loop.surfaces && process.env.TERM !== "linux") {
-    loop.frame.surfaceDeadline = clock() + SURFACE_WINDOW
     terminal.askBackground()
   }
   if (interval) {

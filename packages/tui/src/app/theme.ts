@@ -186,20 +186,9 @@ function surfaceFor(background: string): StyleInput {
  */
 function resting(frame: Frame, theme: Theme, style: StyleInput, instance: StyleInput | undefined) {
   const surface = surfaceOf(theme, frame.tint)
-  if (
-    surface === null &&
-    frame.tint === null &&
-    frame.surfaces &&
-    theme.surface === "auto" &&
-    instance?.bg === undefined
-  ) {
-    // The row rests on a surface once the terminal says what its background is: its draw is
-    // one that has to be painted again then, without drawing the whole view.
-    if (frame.surfaceRecording) {
-      frame.surfaceReads++
-    } else {
-      frame.surfaceStale = true
-    }
+  if (instance?.bg === undefined && (surface !== null || theme.surface === "auto")) {
+    // The row's look changes when the terminal says what its background is.
+    frame.surfaceUsed = true
   }
   return surface !== null && instance?.bg === undefined ? mergeStyles(surface, style) : style
 }

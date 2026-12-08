@@ -209,73 +209,66 @@ function htmlKind(line: string) {
  * The index of the `>` that closes the tag starting at `index`, or -1. A `>` inside quotes is
  * part of an attribute value, not the end of the tag.
  */
-interface CloseTable {
+interface ScanTable {
   /** The next `>` at or after each index. */
   greater: Int32Array
-  /** The next double quote at or after each index. */
-  double: Int32Array
-  /** The next single quote at or after each index. */
-  single: Int32Array
+  /** The `>` that closes a tag scanned from each index, or -1 when it has no unquoted close. */
+  tagEnd: Int32Array
+  /** The next `-->` at or after each index, or -1. */
+  comment: Int32Array
 }
 
-/** One pass, so a scan for a tag's close never walks the same text twice. */
-function closeTableOf(source: string) {
+/** One pass over a source, so no `<` ever rescans the text after it. */
+function scanTableOf(source: string) {
   const length = source.length
   const greater = new Int32Array(length + 1)
   const double = new Int32Array(length + 1)
   const single = new Int32Array(length + 1)
+  const comment = new Int32Array(length + 1)
   greater[length] = -1
   double[length] = -1
   single[length] = -1
+  comment[length] = -1
   for (let at = length - 1; at >= 0; at--) {
     const char = source[at] ?? ""
     greater[at] = char === ">" ? at : (greater[at + 1] ?? -1)
     double[at] = char === '"' ? at : (double[at + 1] ?? -1)
     single[at] = char === "'" ? at : (single[at + 1] ?? -1)
+    comment[at] = source.startsWith("-->", at) ? at : (comment[at + 1] ?? -1)
   }
-  return { greater, double, single }
-}
-
-/**
- * The index of the `>` that closes the tag starting at `index`, or -1. A `>` inside a quoted
- * attribute is skipped by jumping to that quote's partner, using the one-pass close table; an
- * unmatched quote fails once, without rescanning the rest for every `<`.
- */
-interface TagClose {
-  /** The closing `>`, or -1. */
-  close: number
-  /** When a quote has no partner, its index: every `<` before it fails the same way. */
-  blocked: number
-}
-
-function tagClose(source: string, index: number, table: CloseTable): TagClose {
-  let at = index + 1
-  while (at <= source.length) {
-    const greater = table.greater[at] ?? -1
-    if (greater < 0) {
-      return { close: -1, blocked: -1 }
+  // A tag's close from each index: the first `>` outside quotes, or -1 when a quote has no
+  // partner. Jumping to a quote's partner makes the recurrence O(1) per position.
+  const tagEnd = new Int32Array(length + 1)
+  tagEnd[length] = -1
+  for (let at = length - 1; at >= 0; at--) {
+    const greaterHere = greater[at] ?? -1
+    if (greaterHere < 0) {
+      tagEnd[at] = -1
+      continue
     }
-    const double = table.double[at] ?? -1
-    const single = table.single[at] ?? -1
+    const doubleHere = double[at] ?? -1
+    const singleHere = single[at] ?? -1
     let quote = -1
     let next: Int32Array | null = null
-    if (double >= 0 && double < greater && (single < 0 || double < single)) {
-      quote = double
-      next = table.double
-    } else if (single >= 0 && single < greater) {
-      quote = single
-      next = table.single
+    if (
+      doubleHere >= 0 &&
+      doubleHere < greaterHere &&
+      (singleHere < 0 || doubleHere < singleHere)
+    ) {
+      quote = doubleHere
+      next = double
+    } else if (singleHere >= 0 && singleHere < greaterHere) {
+      quote = singleHere
+      next = single
     }
     if (quote < 0 || next === null) {
-      return { close: greater, blocked: -1 }
+      tagEnd[at] = greaterHere
+      continue
     }
     const close = next[quote + 1] ?? -1
-    if (close < 0) {
-      return { close: -1, blocked: quote }
-    }
-    at = close + 1
+    tagEnd[at] = close < 0 ? -1 : (tagEnd[close + 1] ?? -1)
   }
-  return { close: -1, blocked: -1 }
+  return { greater, tagEnd, comment }
 }
 
 /** The lowercased name of a tag's inside, or "" for a declaration, a comment or text. */
@@ -331,43 +324,38 @@ function isTag(inner: string) {
 /** The text of a run of HTML: its tags dropped, and each `<br>` a line break. */
 function plainHtml(source: string) {
   const closers = closingNames(source)
-  // No `>` at or after this index means no `<` can be a tag: do not rescan the rest for each.
-  const lastGreater = source.lastIndexOf(">")
-  let table: CloseTable | null = null
-  let blockedUntil = -1
+  let table: ScanTable | null = null
   let out = ""
   let index = 0
   while (index < source.length) {
-    if (blockedUntil >= 0 && index >= blockedUntil) {
-      blockedUntil = -1
-    }
-    if (source.startsWith("<!--", index)) {
-      const close = source.indexOf("-->", index + 4)
-      index = close < 0 ? source.length : close + 3
-      continue
-    }
     const char = source[index] ?? ""
     if (char !== "<") {
       out += char
       index++
       continue
     }
-    if (blockedUntil >= 0 || !startsTag(source, index) || index >= lastGreater) {
-      out += char
-      index++
-      continue
-    }
-    table ??= closeTableOf(source)
-    const found = tagClose(source, index, table)
-    if (found.close < 0) {
-      if (found.blocked >= 0) {
-        blockedUntil = found.blocked
+    table ??= scanTableOf(source)
+    if (source.startsWith("<!--", index)) {
+      const close = table.comment[index + 4] ?? -1
+      if (close < 0) {
+        // An unterminated comment: the rest is comment text, as before.
+        index = source.length
+        continue
       }
+      index = close + 3
+      continue
+    }
+    if (!startsTag(source, index)) {
       out += char
       index++
       continue
     }
-    const close = found.close
+    const close = table.tagEnd[index + 1] ?? -1
+    if (close < 0) {
+      out += char
+      index++
+      continue
+    }
     const inner = source.slice(index + 1, close)
     if (!isTag(inner)) {
       out += char
@@ -405,9 +393,7 @@ function isAlphanumeric(char: string) {
  */
 function inline(source: string, flags: number, out: Piece[]) {
   const closers = closingNames(source)
-  const lastGreater = source.lastIndexOf(">")
-  let table: CloseTable | null = null
-  let blockedUntil = -1
+  let table: ScanTable | null = null
   let plain = ""
   const flush = () => {
     if (plain) {
@@ -510,19 +496,19 @@ function inline(source: string, flags: number, out: Piece[]) {
       }
     }
     if (char === "<") {
+      table ??= scanTableOf(source)
       if (source.startsWith("<!--", index)) {
-        const close = source.indexOf("-->", index + 4)
+        const close = table.comment[index + 4] ?? -1
         if (close >= 0) {
           index = close + 3
           continue
         }
       }
-      if (blockedUntil >= 0 || !startsTag(source, index) || index >= lastGreater) {
+      if (!startsTag(source, index)) {
         plain += char
         index++
         continue
       }
-      table ??= closeTableOf(source)
       // An autolink runs to the first `>`, so an apostrophe in its URL is not a quote.
       const plainEnd = table.greater[index + 1] ?? -1
       const candidate = plainEnd > 0 ? source.slice(index + 1, plainEnd) : ""
@@ -532,11 +518,7 @@ function inline(source: string, flags: number, out: Piece[]) {
         index = plainEnd + 1
         continue
       }
-      const found = tagClose(source, index, table)
-      if (found.close < 0 && found.blocked >= 0) {
-        blockedUntil = found.blocked
-      }
-      const end = found.close
+      const end = table.tagEnd[index + 1] ?? -1
       if (end >= 0) {
         const inner = source.slice(index + 1, end)
         if (isTag(inner)) {

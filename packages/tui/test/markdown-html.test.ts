@@ -109,3 +109,29 @@ test("unmatched quotes and tag prefixes are scanned once in paragraphs and block
     assert.ok(blockMs < 2500, `HTML block took ${Math.round(blockMs)}ms`)
   }
 })
+
+test("an unmatched quote only blocks its own fragment", () => {
+  assert.deepEqual(laid('<a " <b>bold</b> <https://x>'), ['<a " bold https://x'])
+})
+
+test("quoted-only closes, unterminated comments and later tags stay linear at 2k to 64k", () => {
+  const markdown = createMarkdown(createStyles())
+  const shapes = [
+    (n: number) => `${"<a".repeat(n)}${'">"'.repeat(n)}`,
+    (n: number) => `a${"<!--".repeat(n)}`,
+    (n: number) => '<a " <b>x</b> <https://x> '.repeat(n),
+  ]
+  for (const shape of shapes) {
+    for (const size of [2_000, 8_000, 32_000, 64_000]) {
+      const source = shape(size)
+      const paragraph = performance.now()
+      markdown.lines(source, 80)
+      const paragraphMs = performance.now() - paragraph
+      assert.ok(paragraphMs < 2500, `paragraph ${size} took ${Math.round(paragraphMs)}ms`)
+      const block = performance.now()
+      markdown.lines(`<pre>\n${source}\n</pre>`, 80)
+      const blockMs = performance.now() - block
+      assert.ok(blockMs < 2500, `HTML block ${size} took ${Math.round(blockMs)}ms`)
+    }
+  }
+})

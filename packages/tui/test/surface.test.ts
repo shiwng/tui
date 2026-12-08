@@ -23,6 +23,7 @@ import {
   Table,
   type TerminalInput,
   type TerminalOutput,
+  text,
   Textarea,
   Tree,
 } from "../src/index.ts"
@@ -256,6 +257,54 @@ test("the answer paints a dialog as if the background were known", () => {
   }
 })
 
+test("an answer changes nothing on a view with nothing on a surface", () => {
+  let drawn = 0
+  const app = createTestApp({
+    ...size,
+    colors: "truecolor",
+    view: (frame: Frame) => {
+      drawn++
+      text(frame, 0, 0, "plain")
+    },
+  })
+  const before = drawn
+  app.input("\x1b]11;rgb:2828/2c2c/3434\x1b\\")
+  assert.equal(drawn, before, "the view isn't drawn again")
+  assert.equal(app.cell(0, 0).bg, "default")
+})
+
+test("a surface that appears before the answer is painted when it comes", () => {
+  let open = false
+  let drawn = 0
+  const app = createTestApp({
+    columns: 20,
+    rows: 8,
+    colors: "truecolor",
+    view: (frame: Frame) => {
+      drawn++
+      if (open) {
+        Dialog.Root(frame, { id: "dialog", title: "T", defaultOpen: true }, (root) =>
+          Dialog.Content(root, { x: 0, y: 0, columns: 12, rows: 4 }),
+        )
+      } else {
+        text(frame, 0, 0, "plain")
+      }
+    },
+    keys: (key: Key) => {
+      if (key.name === "char" && key.text === "o") {
+        open = true
+        return true
+      }
+      return false
+    },
+  })
+  app.press("o")
+  const before = drawn
+  app.input("\x1b]11;rgb:2828/2c2c/3434\x1b\\")
+  assert.ok(drawn > before, "the answer draws the view once for the surface it missed")
+  assert.equal(app.cell(1, 1).bg, DARK_SURFACE)
+})
+
 test("an app turns surfaces off, or keeps its own", () => {
   const off = createTestApp({
     ...size,
@@ -417,9 +466,9 @@ test("an app asks the terminal for its background once, after its first frame", 
   const stream = fakeTerminal(true)
   const app = runApp({ ...stream, colors: "truecolor", view: kit })
   app.stop()
-  const text = stream.text()
-  assert.equal(text.split(QUESTION).length, 2)
-  assert.ok(text.indexOf("Ada") < text.indexOf(QUESTION), "the frame doesn't wait for the answer")
+  const output = stream.text()
+  assert.equal(output.split(QUESTION).length, 2)
+  assert.ok(output.indexOf("Ada") < output.indexOf(QUESTION), "the frame doesn't wait")
 })
 
 test("an app doesn't ask when it couldn't use the answer", () => {

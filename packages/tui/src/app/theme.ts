@@ -188,7 +188,6 @@ function resting(frame: Frame, theme: Theme, style: StyleInput, instance: StyleI
   const surface = surfaceOf(theme, frame.tint)
   if (
     surface === null &&
-    frame.surfaceRecording &&
     frame.tint === null &&
     frame.surfaces &&
     theme.surface === "auto" &&
@@ -196,7 +195,11 @@ function resting(frame: Frame, theme: Theme, style: StyleInput, instance: StyleI
   ) {
     // The row rests on a surface once the terminal says what its background is: its draw is
     // one that has to be painted again then, without drawing the whole view.
-    frame.surfaceReads++
+    if (frame.surfaceRecording) {
+      frame.surfaceReads++
+    } else {
+      frame.surfaceStale = true
+    }
   }
   return surface !== null && instance?.bg === undefined ? mergeStyles(surface, style) : style
 }

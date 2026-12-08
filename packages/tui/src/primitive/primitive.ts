@@ -482,6 +482,10 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       frame.tint === null &&
       theme.surface === "auto" &&
       props.style?.bg === undefined
+    if (pendingRaised && !frame.surfaceRecording) {
+      // It rests on a surface a frame can't record: the answer has to draw the view.
+      frame.surfaceStale = true
+    }
     if (raised && surface !== null) {
       // The parts draw with the surface under the app's own style, so its foreground and text
       // attributes reach them too.

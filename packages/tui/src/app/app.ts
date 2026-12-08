@@ -240,9 +240,9 @@ const SYNC_START = "\x1b[?2026h"
 const FPS_WINDOW = 240
 // How many focus callbacks one redirect chain may add before a step rolls back.
 const FOCUS_HOPS = 8
-// How long after the app starts it keeps the draws that depend on the surface, waiting for a
-// terminal to say what its background is. An app that never hears an answer stops recording.
-const SURFACE_WINDOW = 500
+// How long after it asks the terminal for its background the app keeps the draws that depend
+// on the surface. An app that never hears an answer stops recording here.
+const SURFACE_WINDOW = 250
 
 /**
  * The loop every app runs: draw, route keys to the focused part, draw again. Tab and Shift+Tab
@@ -267,6 +267,7 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     mergeGlyphs(defaultGlyphs, options.glyphs),
     mergeSpacing(defaultSpacing, options.spacing),
   )
+  frame.surfaceDeadline = SURFACE_WINDOW
 
   frame.animate = () => {
     frame.animating = true
@@ -537,8 +538,10 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     dirty = false
     unpainted = true
     // Before the terminal says what its background is, keep the draws that change when it
-    // does, so its answer doesn't draw the whole view again.
-    frame.surfaceRecording = frame.tint === null && frame.surfaces && clock() < SURFACE_WINDOW
+    // does, so its answer doesn't draw the whole view again. Once a frame has nothing on a
+    // surface, recording stops for good: such an app can't use the answer.
+    frame.surfaceRecording =
+      !frame.surfaceNone && frame.tint === null && frame.surfaces && clock() < frame.surfaceDeadline
     frame.surfaceDraws = null
     frame.surfaceReads = 0
     frame.surfaceCompose = false
@@ -633,6 +636,9 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       recordFocus()
     } else if (!focusHeld) {
       deliverFocus()
+    }
+    if (frame.surfaceRecording && frame.surfaceDraws === null) {
+      frame.surfaceNone = true
     }
   }
 
@@ -741,16 +747,26 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     const redraws = frame.surfaceDraws
     const composeAgain = frame.surfaceCompose
     const recording = frame.surfaceRecording
+    const stale = frame.surfaceStale
     frame.surfaceDraws = null
     frame.surfaceRecording = false
-    if (!recording || composeAgain) {
-      // The answer came after the app stopped keeping its draws, or a part's fill can't be
+    frame.surfaceStale = false
+    if (stale || composeAgain) {
+      // A draw rested on the surface after the record stopped, or a part's fill can't be
       // painted under what it draws: draw the view once with the tint.
       frame.redraw()
       return
     }
+    if (frame.surfaceNone) {
+      // Nothing on the view rests on a surface, so the answer changes no cell.
+      return
+    }
+    if (!recording) {
+      // The answer came after the app stopped keeping its draws: draw the view once.
+      frame.redraw()
+      return
+    }
     if (redraws === null) {
-      // Nothing rests on a surface, so the answer changes no cell.
       return
     }
     // Only the parts whose look the surface changes: their cells, then the frame's diff.
@@ -1292,6 +1308,7 @@ function runApp(options: AppOptions) {
   // The answer comes as a key, whenever it comes: nothing waits for it. The Linux console
   // shows the question instead of answering it.
   if (loop.surfaces && process.env.TERM !== "linux") {
+    loop.frame.surfaceDeadline = clock() + SURFACE_WINDOW
     terminal.askBackground()
   }
   if (interval) {

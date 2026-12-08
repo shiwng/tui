@@ -90,8 +90,22 @@ interface Frame {
    */
   surfaces: boolean
   /**
+   * @internal Whether a draw rested on a surface in a frame that couldn't record it: the answer
+   * has to draw the view to show it.
+   */
+  surfaceStale: boolean
+  /**
+   * @internal Whether no draw has rested on a surface at all: recording stops, so an app with
+   * nothing raised costs nothing waiting for an answer it can't use.
+   */
+  surfaceNone: boolean
+  /**
+   * @internal When the app stops keeping the draws that depend on the surface, on its clock.
+   */
+  surfaceDeadline: number
+  /**
    * @internal Whether the draws that depend on the surface are being kept: while the terminal
-   * hasn't said what its background is, and only for a moment after the app starts.
+   * hasn't said what its background is, and only for a moment after the app asks.
    */
   surfaceRecording: boolean
   /**
@@ -235,6 +249,9 @@ function createFrame(
     background: null,
     tint: null,
     surfaces: false,
+    surfaceStale: false,
+    surfaceNone: false,
+    surfaceDeadline: 0,
     surfaceRecording: false,
     surfaceDraws: null,
     surfaceReads: 0,

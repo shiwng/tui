@@ -117,6 +117,9 @@ function createCollection<Item extends CollectionItem = CollectionItem>(options:
   ) {
     const at = rowCount
     const row = rowAt(at)
+    if ((kind !== "item" || row.value !== value) && rowIndexByValue.get(row.value) === at) {
+      rowIndexByValue.delete(row.value)
+    }
     row.kind = kind
     row.value = value
     row.label = label
@@ -130,6 +133,14 @@ function createCollection<Item extends CollectionItem = CollectionItem>(options:
   function writeItem(item: Item) {
     const at = itemCount
     const disabled = item.disabled === true
+    const previous = values[at]
+    if (
+      previous !== undefined &&
+      previous !== item.value &&
+      itemIndexByValue.get(previous) === at
+    ) {
+      itemIndexByValue.delete(previous)
+    }
     values[at] = item.value
     items[at] = item
     itemCount++
@@ -216,6 +227,8 @@ function createCollection<Item extends CollectionItem = CollectionItem>(options:
     cachedEntries = entries
     cachedGeneration = generation
     synced = true
+    const previousRowCount = rowCount
+    const previousItemCount = itemCount
     rowCount = 0
     itemCount = 0
     enabledFound = false
@@ -231,6 +244,20 @@ function createCollection<Item extends CollectionItem = CollectionItem>(options:
         writeRow("separator", "", "", false, -1, null)
       } else {
         writeItem(entry)
+      }
+    }
+    // A refresh can replace every value, so drop entries whose value is no longer drawn. The
+    // maps stay at most one entry per item instead of one per value ever seen.
+    for (let at = itemCount; at < previousItemCount; at++) {
+      const previous = values[at]
+      if (previous !== undefined && itemIndexByValue.get(previous) === at) {
+        itemIndexByValue.delete(previous)
+      }
+    }
+    for (let at = rowCount; at < previousRowCount; at++) {
+      const row = rows[at]
+      if (row !== undefined && row.kind === "item" && rowIndexByValue.get(row.value) === at) {
+        rowIndexByValue.delete(row.value)
       }
     }
     if (rows.length !== rowCount) {

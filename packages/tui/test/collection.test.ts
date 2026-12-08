@@ -1,5 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import v8 from "node:v8"
+import vm from "node:vm"
 import { createCollection, type CollectionEntry } from "../src/index.ts"
 
 const entries: CollectionEntry[] = [
@@ -101,4 +103,58 @@ test("a label falls back to the value", () => {
   assert.equal(collection.labelOf("commit"), "commit")
   assert.equal(collection.labelAt(1), "push")
   assert.equal(collection.rows()[0]?.label, "commit")
+})
+
+test("a collection keeps its indexes right when items reorder", () => {
+  let generation = 0
+  const live: CollectionEntry[] = [
+    { value: "a", label: "A" },
+    { value: "b", label: "B" },
+    { value: "c", label: "C" },
+  ]
+  const collection = createCollection({ entries: () => live, generation: () => generation })
+  assert.equal(collection.indexOf("b"), 1)
+  live.reverse()
+  generation++
+  assert.deepEqual(collection.values(), ["c", "b", "a"])
+  assert.equal(collection.indexOf("a"), 2)
+  assert.equal(collection.indexOf("c"), 0)
+  assert.equal(collection.rowIndexOf("a"), 2)
+  assert.equal(collection.itemAt(1)?.value, "b")
+  live.length = 2
+  generation++
+  assert.deepEqual(collection.values(), ["c", "b"])
+  assert.equal(collection.indexOf("a"), -1)
+  assert.equal(collection.rowIndexOf("a"), -1)
+})
+
+test("a fixed-size collection refreshed with fresh values keeps its indexes bounded", () => {
+  // The gc hook is a Node.js flag's global, not part of the typed program.
+  v8.setFlagsFromString("--expose-gc")
+  const collect = vm.runInNewContext("gc") as () => void
+  const size = 1000
+  const refreshes = 200
+  let items: CollectionEntry[] = []
+  let generation = 0
+  const collection = createCollection({ entries: () => items, generation: () => generation })
+  const fresh = (tag: string) =>
+    Array.from({ length: size }, (_, index) => ({
+      value: `${tag}-${index}`,
+      label: `Item ${index}`,
+    }))
+  items = fresh("start")
+  generation++
+  collection.values()
+  collection.rows()
+  collect()
+  const before = process.memoryUsage().heapUsed
+  for (let refresh = 0; refresh < refreshes; refresh++) {
+    items = fresh(`r${refresh}`)
+    generation++
+    collection.values()
+    collection.rows()
+  }
+  collect()
+  const growth = process.memoryUsage().heapUsed - before
+  assert.ok(growth < 4 * 1024 * 1024, `retained ${(growth / 1024 / 1024).toFixed(1)} MiB`)
 })

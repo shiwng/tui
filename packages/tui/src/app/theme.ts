@@ -1,4 +1,5 @@
 import type { StyleInput } from "../cells/style.ts"
+import type { Frame } from "./frame.ts"
 
 /**
  * The styles components, prompts and Markdown draw with, by what they mean. Each is a style, so
@@ -183,13 +184,20 @@ function surfaceFor(background: string): StyleInput {
  * keys will come back to, in a theme with a surface and an instance with no background. The
  * row's own style stays over the surface's.
  */
-function resting(
-  theme: Theme,
-  tint: StyleInput | null,
-  style: StyleInput,
-  instance: StyleInput | undefined,
-) {
-  const surface = surfaceOf(theme, tint)
+function resting(frame: Frame, theme: Theme, style: StyleInput, instance: StyleInput | undefined) {
+  const surface = surfaceOf(theme, frame.tint)
+  if (
+    surface === null &&
+    frame.surfaceRecording &&
+    frame.tint === null &&
+    frame.surfaces &&
+    theme.surface === "auto" &&
+    instance?.bg === undefined
+  ) {
+    // The row rests on a surface once the terminal says what its background is: its draw is
+    // one that has to be painted again then, without drawing the whole view.
+    frame.surfaceReads++
+  }
   return surface !== null && instance?.bg === undefined ? mergeStyles(surface, style) : style
 }
 

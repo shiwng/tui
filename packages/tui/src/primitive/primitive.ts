@@ -222,6 +222,11 @@ interface Part<State, Api, Props> {
    * with no background of its own.
    */
   raised: boolean
+  /**
+   * @internal Whether it would be raised once the terminal says what its background is: drawn
+   * without the surface until then, and painted with it when the answer comes.
+   */
+  pendingRaised: boolean
   /** Whether it has the focus. */
   focused: boolean
   /** Whether a part of the same component has it: an item of the list that has the focus. */
@@ -347,6 +352,14 @@ interface PartProps {
 const NO_ITEM: PartProps = { value: "", label: "" }
 const NO_STYLE: StyleInput = {}
 
+/** Keeps a draw whose look the surface changes, for the terminal's answer to paint again. */
+function recordSurface(frame: Frame, run: () => void) {
+  if (frame.surfaceDraws === null) {
+    frame.surfaceDraws = []
+  }
+  frame.surfaceDraws.push(run)
+}
+
 /**
  * A part, as a function to draw it with: inside its component, in a rect, with a body that draws
  * inside it instead of its own drawing, and as an item when given `item`.
@@ -462,6 +475,13 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
     const theme = mergeThemes(frame.theme, props.theme)
     const surface = surfaceOf(theme, frame.tint)
     const raised = definition.raised === true && surface !== null && props.style?.bg === undefined
+    // Raised once the terminal says what its background is, which it hasn't yet.
+    const pendingRaised =
+      definition.raised === true &&
+      frame.surfaces &&
+      frame.tint === null &&
+      theme.surface === "auto" &&
+      props.style?.bg === undefined
     if (raised && surface !== null) {
       // The parts draw with the surface under the app's own style, so its foreground and text
       // attributes reach them too.
@@ -475,6 +495,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       props,
       theme,
       raised,
+      pendingRaised,
       glyphs: mergeGlyphs(frame.glyphs, props.glyphs),
       spacing: mergeSpacing(frame.spacing, props.spacing),
       style: props.style ? frame.styles.style(props.style) : 0,
@@ -513,6 +534,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
         props: parent.props,
         theme: parent.theme,
         raised: parent.raised,
+        pendingRaised: parent.pendingRaised,
         glyphs: parent.glyphs,
         spacing: parent.spacing,
         style: 0,
@@ -613,6 +635,39 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       if (options.fill && current.raised) {
         paint(frame, rect, parent.props.style ?? NO_STYLE)
       }
+      // While the terminal hasn't said what its background is, keep what changes when it does:
+      // a raised part's fill and drawing, and a draw that asked for the surface. The answer
+      // paints those again, without drawing the view.
+      if (frame.surfaceRecording && current.pendingRaised && options.decorate) {
+        // Its fill and border are drawn by the decoration, over what its body drew: the record
+        // can't put them under that again, so the answer draws the view.
+        frame.surfaceCompose = true
+      }
+      if (
+        frame.surfaceRecording &&
+        current.pendingRaised &&
+        (options.fill || options.draw || options.style)
+      ) {
+        recordSurface(frame, () => {
+          const surface = frame.tint
+          if (surface === null) {
+            return
+          }
+          current.raised = true
+          const surfaceStyle = mergeStyles(surface, current.props.style ?? NO_STYLE)
+          // As the root does when the background is known: the parts draw with it under the
+          // app's own style.
+          current.props = { ...current.props, style: surfaceStyle }
+          if (options.fill) {
+            paint(frame, rect, surfaceStyle)
+          }
+          if (options.draw || options.style) {
+            const partStyle = options.style ? options.style(current) : NO_STYLE
+            current.style = frame.styles.style(instanceStyle(partStyle, surfaceStyle))
+            options.draw?.(current)
+          }
+        })
+      }
       const blockedBefore = frame.blocked
       frame.blocked = blocked
       frame.keysHandler = ownsKeys ? keys : parentKeys
@@ -622,7 +677,19 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       if (body) {
         body(current)
       } else if (options.draw) {
+        const readsBefore = frame.surfaceReads
         options.draw(current)
+        if (
+          frame.surfaceRecording &&
+          !current.pendingRaised &&
+          frame.surfaceReads !== readsBefore
+        ) {
+          recordSurface(frame, () => {
+            if (frame.tint !== null) {
+              options.draw?.(current)
+            }
+          })
+        }
       }
       frame.blocked = blockedBefore
       frame.keysHandler = parentKeys

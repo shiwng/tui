@@ -384,7 +384,7 @@ function createTable() {
           }
           return item.focusWithin
             ? mergeStyles(selected, theme.highlight)
-            : resting(theme, item.frame.tint, selected, item.props.style)
+            : resting(item.frame, theme, selected, item.props.style)
         },
         press: (item, key) => {
           if (item.props.disabled !== true) {

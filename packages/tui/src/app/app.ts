@@ -240,6 +240,9 @@ const SYNC_START = "\x1b[?2026h"
 const FPS_WINDOW = 240
 // How many focus callbacks one redirect chain may add before a step rolls back.
 const FOCUS_HOPS = 8
+// How long after the app starts it keeps the draws that depend on the surface, waiting for a
+// terminal to say what its background is. An app that never hears an answer stops recording.
+const SURFACE_WINDOW = 500
 
 /**
  * The loop every app runs: draw, route keys to the focused part, draw again. Tab and Shift+Tab
@@ -533,6 +536,12 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
   function compose() {
     dirty = false
     unpainted = true
+    // Before the terminal says what its background is, keep the draws that change when it
+    // does, so its answer doesn't draw the whole view again.
+    frame.surfaceRecording = frame.tint === null && frame.surfaces && clock() < SURFACE_WINDOW
+    frame.surfaceDraws = null
+    frame.surfaceReads = 0
+    frame.surfaceCompose = false
     clear(cells)
     frame.focusables.length = 0
     frame.seen.clear()
@@ -713,16 +722,42 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
   // A surface is a color of its own, so it needs a terminal that shows every color.
   const surfaces =
     options.surfaces !== false && (options.colors ?? colorDepthOf(process.env)) === "truecolor"
+  frame.surfaces = surfaces
+  /** Draws the cells again, without drawing the view that made them. */
+  function repaint() {
+    unpainted = true
+    scheduled?.()
+  }
   /** Takes the terminal's background, and the tint an `"auto"` surface is drawn in from it. */
   function setBackground(background: string | null) {
     if (background === null || background === frame.background) {
       return
     }
     frame.background = background
-    if (surfaces) {
-      frame.tint = surfaceFor(background)
+    if (!surfaces) {
+      return
     }
-    frame.redraw()
+    frame.tint = surfaceFor(background)
+    const redraws = frame.surfaceDraws
+    const composeAgain = frame.surfaceCompose
+    const recording = frame.surfaceRecording
+    frame.surfaceDraws = null
+    frame.surfaceRecording = false
+    if (!recording || composeAgain) {
+      // The answer came after the app stopped keeping its draws, or a part's fill can't be
+      // painted under what it draws: draw the view once with the tint.
+      frame.redraw()
+      return
+    }
+    if (redraws === null) {
+      // Nothing rests on a surface, so the answer changes no cell.
+      return
+    }
+    // Only the parts whose look the surface changes: their cells, then the frame's diff.
+    for (const redraw of redraws) {
+      redraw()
+    }
+    repaint()
   }
 
   /** A mouse key: to the part under it, from the top, then the app's keys. */

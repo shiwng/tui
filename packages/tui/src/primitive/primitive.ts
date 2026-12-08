@@ -238,6 +238,28 @@ interface Part<State, Api, Props> {
   drew: string[]
 }
 
+/**
+ * How a part layers over what's behind it: a dialog, or an open menu. A modal layer blocks keys,
+ * clicks, and the focus behind it. Any layer hears Escape and a press outside it.
+ * @experimental
+ */
+interface LayerOptions<State = unknown, Api = unknown, Props = unknown> {
+  /** Whether it blocks keys, clicks, and the focus behind it. True unless set. */
+  modal?: boolean
+  /** The part or component id to focus when it opens, over `autoFocus` and the first part. */
+  initialFocus?: string
+  /** The part or component id to focus when it closes, over the part that had it before. */
+  finalFocus?: string
+  /** Whether the focus goes back to where it was when it closes. True unless set. */
+  restoreFocus?: boolean
+  /** Whether a point is on it: its rect, plus an anchor's, for a menu and its trigger. */
+  contains?: (x: number, y: number) => boolean
+  /** Closes it on Escape, after the focused part left the key alone. */
+  escape?: (key: Key, part: Part<State, Api, Props>) => boolean
+  /** Handles a press outside it. */
+  outsidePress?: (key: Key, part: Part<State, Api, Props>) => boolean
+}
+
 /** @experimental */
 interface PartOptions<State, Api, Props> {
   /** Takes keys while focused; Tab moves the focus between such parts. */
@@ -265,8 +287,11 @@ interface PartOptions<State, Api, Props> {
    * handled it; false lets the report reach the part drawn under it, then the ones around it.
    */
   wheel?: (key: Key, part: Part<State, Api, Props>) => boolean
-  /** While it's drawn, only parts inside it take keys: a dialog. */
-  trap?: boolean
+  /**
+   * While it's drawn, a layer over what's behind it: a dialog with `true`, or an open menu with
+   * `{ modal: false }`. A modal layer keeps keys, clicks, and the focus inside it.
+   */
+  trap?: boolean | LayerOptions<State, Api, Props>
   /** Whether a raised component fills this part's rect with the surface before it draws. */
   fill?: boolean
   /** What it draws around its body, first: a border. Returns the rect left inside it. */
@@ -503,7 +528,10 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
     const draw: PartFunction<State, Api, Props> = (parent, rect, body = null, item = NO_ITEM) => {
       const { frame, core } = parent
       const focusId = `${core.id}/${name}`
-      const trapped = parent.trapped || options.trap === true
+      const overlay = options.trap !== undefined && options.trap !== false
+      const settings = typeof options.trap === "object" ? options.trap : null
+      const modal = overlay && (settings === null || settings.modal !== false)
+      const trapped = parent.trapped || modal
       const focusable = options.focusable === true && parent.props.focusable !== false
       const current: Part<State, Api, Props> = {
         frame,
@@ -575,17 +603,27 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
           onBlur: parent.props.onBlur,
         })
       }
-      if (options.trap) {
-        frame.trapDepth++
-        frame.traps.push(keys)
-        frame.trapIds.push(focusId)
+      if (overlay) {
         const first = options.keysFirst
-        if (first) {
-          frame.keysFirst.push({
-            trap: focusId,
-            owner: core.id,
-            keys: (key) => first(key, current),
-          })
+        const escape = settings?.escape
+        const outsidePress = settings?.outsidePress
+        frame.layers.push({
+          id: focusId,
+          owner: core.id,
+          rect,
+          modal,
+          contains: settings?.contains ?? null,
+          keysFirst: first ? (key: Key) => first(key, current) : null,
+          keys: ownsKeys ? keys : parentKeys,
+          onEscape: escape ? (key: Key) => escape(key, current) : null,
+          onOutsidePress: outsidePress ? (key: Key) => outsidePress(key, current) : null,
+          initialFocus: settings?.initialFocus ?? "",
+          finalFocus: settings?.finalFocus ?? "",
+          restoreFocus: settings?.restoreFocus !== false,
+        })
+        if (modal) {
+          frame.trapDepth++
+          frame.trapIds.push(focusId)
         }
       }
       const owner = frame.owner
@@ -627,7 +665,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       frame.blocked = blockedBefore
       frame.keysHandler = parentKeys
       frame.owner = owner
-      if (options.trap) {
+      if (modal) {
         frame.trapDepth--
       }
     }
@@ -648,6 +686,7 @@ export {
   type Controllable,
   controllable,
   definePrimitive,
+  type LayerOptions,
   type Part,
   type PartFunction,
   type PartOptions,

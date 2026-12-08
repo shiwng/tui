@@ -396,6 +396,75 @@ test("an agent's blur shortcut can't cancel a denied component's capture", () =>
   assert.deepEqual(events, ["drag 1,3"])
 })
 
+test("an agent's Escape can't cancel a denied part nested in an allowed component", () => {
+  const events: string[] = []
+  let canceled = 0
+  const Inner = definePrimitive({
+    name: "inner",
+    state: () => ({}),
+    api: () => ({}),
+    slots: (slot, Root) => {
+      const Content = slot("content", {
+        mouse: (key, part) => {
+          const mouse = key.mouse
+          if (mouse?.action !== "press" || mouse.button !== "left") {
+            return false
+          }
+          part.frame.capturePointer(
+            (dragged) => {
+              const at = dragged.mouse
+              events.push(at ? `${at.action} ${at.x},${at.y}` : dragged.name)
+              return true
+            },
+            { cancelOnEscape: true, onCancel: () => canceled++ },
+          )
+          return true
+        },
+      })
+      return { Root, Content }
+    },
+  })
+  const Shell = definePrimitive({
+    name: "shell",
+    state: () => ({}),
+    api: () => ({}),
+    agent: () => ({ state: {}, items: [], actions: {} }),
+    slots: (slot, Root) => {
+      const Content = slot("content", {
+        focusable: true,
+        draw: (part) =>
+          Inner.Root(part.frame, {}, (root) =>
+            Inner.Content(root, {
+              x: part.rect.x + 2,
+              y: part.rect.y + 1,
+              columns: 4,
+              rows: 1,
+            }),
+          ),
+      })
+      return { Root, Content }
+    },
+  })
+  const app = createTestApp({
+    mouse: true,
+    columns: 12,
+    rows: 4,
+    view: (frame) =>
+      Shell.Root(frame, {}, (root) => Shell.Content(root, { x: 0, y: 0, columns: 10, rows: 3 })),
+  })
+  assert.equal(app.focused(), "shell/content")
+  app.input(press(2, 1))
+  assert.equal(app.focused(), "shell/content")
+  const agent = createAgent(app, { allow: (action) => action.ref !== "inner" })
+  const viaRef = agent.act({ steps: [{ ref: "shell", action: "press", args: ["escape"] }] })
+  assert.equal(viaRef.ok, true, viaRef.error)
+  const viaKeys = agent.act({ steps: [{ ref: "", action: "press", args: ["escape"] }] })
+  assert.equal(viaKeys.ok, true, viaKeys.error)
+  assert.equal(canceled, 0)
+  app.input(drag(1, 3))
+  assert.deepEqual(events, ["drag 1,3"])
+})
+
 test("losing the terminal's focus cancels a capture", () => {
   const events: string[] = []
   let canceled = 0

@@ -287,7 +287,7 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       handler,
       onCancel: settings?.onCancel,
       cancelOnEscape: settings?.cancelOnEscape === true,
-      owner: captureOwner,
+      root: captureRoot,
     }
   }
 
@@ -319,10 +319,10 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     handler: (key: Key) => boolean
     onCancel: (() => void) | undefined
     cancelOnEscape: boolean
-    owner: string
+    root: string
   } | null = null
-  // The region whose mouse handler is running, so a new capture knows which part took it.
-  let captureOwner = ""
+  // The component whose mouse handler is running, so a new capture knows which one took it.
+  let captureRoot = ""
   // The layers drawn in the frame before.
   const openLayers: Layer[] = []
 
@@ -884,9 +884,9 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
         if (region.disabled) {
           continue
         }
-        captureOwner = region.owner
+        captureRoot = region.root
         const took = region.wheel?.(item) === true || region.mouse?.(item) === true
-        captureOwner = ""
+        captureRoot = ""
         if (took) {
           frame.redraw()
           return COMPONENT
@@ -905,18 +905,18 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       }
       let tookMouse = false
       if (!region.disabled) {
-        captureOwner = region.owner
+        captureRoot = region.root
         tookMouse = region.mouse?.(item) === true
-        captureOwner = ""
+        captureRoot = ""
       }
       if (tookMouse) {
         frame.redraw()
         return COMPONENT
       }
       if (click && !region.disabled && (region.owner || region.press)) {
-        captureOwner = region.owner
+        captureRoot = region.root
         region.press?.(item)
-        captureOwner = ""
+        captureRoot = ""
         frame.redraw()
         return COMPONENT
       }
@@ -942,13 +942,11 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
   }
 
   /** Whether the agent's step allows the component that owns the capture to be changed. */
-  function mayCancelCapture(owner: string) {
+  function mayCancelCapture(root: string) {
     const allowed = frame.keysFirstAllowed
     if (!allowed) {
       return true
     }
-    const at = owner.lastIndexOf("/")
-    const root = at < 0 ? owner : owner.slice(0, at)
     return root !== "" && allowed(root)
   }
 
@@ -975,14 +973,14 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
         return unhandledMouse(item)
       }
     } else if (!mouse && captured !== null) {
-      if (item.name === "blur" && mayCancelCapture(captured.owner)) {
+      if (item.name === "blur" && mayCancelCapture(captured.root)) {
         const cancel = captured.onCancel
         captured = null
         cancel?.()
       } else if (
         item.name === "escape" &&
         captured.cancelOnEscape &&
-        mayCancelCapture(captured.owner)
+        mayCancelCapture(captured.root)
       ) {
         const cancel = captured.onCancel
         captured = null

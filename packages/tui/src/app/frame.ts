@@ -102,6 +102,8 @@ interface Region {
   rect: Rect
   /** The part that takes the focus when it's clicked: this one, or the part it's drawn in. */
   owner: string
+  /** The component that drew it: an agent step's policy is judged by this one. */
+  root: string
   trapped: boolean
   /** Whether the part is disabled: it takes no clicks, and no wheel report. */
   disabled: boolean

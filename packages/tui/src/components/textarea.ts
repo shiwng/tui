@@ -97,17 +97,20 @@ interface LayoutCache {
   value: string
   columns: number
   rows: Row[]
+  /** Whether a value has been laid out: until then no pair of value and width matches. */
+  valid: boolean
 }
 
 /** The rows `value` wraps to at `columns`, from the cache when it last laid out there. */
 function cachedLayout(cache: LayoutCache, value: string, columns: number) {
-  if (cache.columns === columns && cache.value === value) {
+  if (cache.valid && cache.columns === columns && cache.value === value) {
     return cache.rows
   }
   const rows = layout(value, columns)
   cache.value = value
   cache.columns = columns
   cache.rows = rows
+  cache.valid = true
   return rows
 }
 
@@ -150,7 +153,7 @@ function createTextarea() {
         /** The column Up and Down keep to, or -1 until one of them is pressed. */
         goal: -1,
         /** The rows the value wrapped to last, for the width it wrapped at. */
-        layout: { value: "", columns: -1, rows: [] as Row[] },
+        layout: { value: "", columns: 0, rows: [] as Row[], valid: false },
       }
     },
     api: (context, state) => {

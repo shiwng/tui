@@ -126,6 +126,143 @@ function isBreakingSpace(char: string) {
   return char === " " || char === "\t" || char === "\n" || char === "\r"
 }
 
+/** Whether `codePoint` is a Chinese or Japanese character: kana, ideographs, and their blocks. */
+function isCjkLetter(codePoint: number) {
+  return (
+    (codePoint >= 0x3041 && codePoint <= 0x309f) ||
+    (codePoint >= 0x30a1 && codePoint <= 0x30ff) ||
+    (codePoint >= 0x31f0 && codePoint <= 0x31ff) ||
+    (codePoint >= 0x3400 && codePoint <= 0x4dbf) ||
+    (codePoint >= 0x4e00 && codePoint <= 0x9fff) ||
+    (codePoint >= 0xf900 && codePoint <= 0xfaff) ||
+    (codePoint >= 0xff66 && codePoint <= 0xff9d) ||
+    (codePoint >= 0x1b000 && codePoint <= 0x1b0ff) ||
+    (codePoint >= 0x20000 && codePoint <= 0x3ffff)
+  )
+}
+
+/** Closing punctuation, small kana and marks that cannot start a line. */
+function isClosing(codePoint: number) {
+  switch (codePoint) {
+    case 0x3001:
+    case 0x3002:
+    case 0x3005:
+    case 0x3009:
+    case 0x300b:
+    case 0x300d:
+    case 0x300f:
+    case 0x3011:
+    case 0x3015:
+    case 0x3017:
+    case 0x3019:
+    case 0x301b:
+    case 0x301c:
+    case 0x301e:
+    case 0x301f:
+    case 0x3030:
+    case 0x303b:
+    case 0x303d:
+    case 0x3041:
+    case 0x3043:
+    case 0x3045:
+    case 0x3047:
+    case 0x3049:
+    case 0x3063:
+    case 0x3083:
+    case 0x3085:
+    case 0x3087:
+    case 0x308e:
+    case 0x3095:
+    case 0x3096:
+    case 0x309d:
+    case 0x309e:
+    case 0x30a0:
+    case 0x30a1:
+    case 0x30a3:
+    case 0x30a5:
+    case 0x30a7:
+    case 0x30a9:
+    case 0x30c3:
+    case 0x30e3:
+    case 0x30e5:
+    case 0x30e7:
+    case 0x30ee:
+    case 0x30f5:
+    case 0x30f6:
+    case 0x30fb:
+    case 0x30fc:
+    case 0x30fd:
+    case 0x30fe:
+    case 0x2019:
+    case 0x201d:
+    case 0x2025:
+    case 0x2026:
+    case 0x203c:
+    case 0x2047:
+    case 0x2048:
+    case 0x2049:
+    case 0xff01:
+    case 0xff09:
+    case 0xff0c:
+    case 0xff0e:
+    case 0xff1a:
+    case 0xff1b:
+    case 0xff1f:
+    case 0xff3d:
+    case 0xff5d:
+    case 0xff60:
+    case 0xff61:
+    case 0xff63:
+    case 0xff64:
+    case 0xff65:
+      return true
+    default:
+      return false
+  }
+}
+
+/** Opening brackets and quotes that cannot end a line. */
+function isOpening(codePoint: number) {
+  switch (codePoint) {
+    case 0x2018:
+    case 0x201c:
+    case 0x201e:
+    case 0x3008:
+    case 0x300a:
+    case 0x300c:
+    case 0x300e:
+    case 0x3010:
+    case 0x3014:
+    case 0x3016:
+    case 0x3018:
+    case 0x301a:
+    case 0x301d:
+    case 0xff08:
+    case 0xff3b:
+    case 0xff5b:
+    case 0xff5f:
+    case 0xff62:
+      return true
+    default:
+      return false
+  }
+}
+
+/**
+ * Whether a line may break between two characters with no space between them: beside a Chinese
+ * or Japanese character, unless that would put closing punctuation or a small kana first, or an
+ * opening bracket last. Korean and Latin text break only at spaces.
+ * @internal
+ */
+function breaksBetween(before: string, after: string) {
+  const first = before.codePointAt(0) ?? 0
+  const next = after.codePointAt(0) ?? 0
+  if (!isCjkLetter(first) && !isCjkLetter(next)) {
+    return false
+  }
+  return !isClosing(next) && !isOpening(first)
+}
+
 function widthOf(text: string, ambiguousWidth: number = 1): NoThrow<number> {
   let width = 0
   let index = 0
@@ -138,10 +275,10 @@ function widthOf(text: string, ambiguousWidth: number = 1): NoThrow<number> {
 }
 
 /**
- * `text` in lines of at most `columns`, broken at spaces where it can and inside a word only when
- * the word is longer than a line. Its own line breaks start new lines, and a tab is a space. A
- * character wider than `columns` goes on a line by itself. Empty text has no lines; text made only
- * of line breaks keeps its empty lines.
+ * `text` in lines of at most `columns`, broken at spaces and beside Chinese and Japanese
+ * characters where it can, and inside a word only when the word is longer than a line. Its own
+ * line breaks start new lines, and a tab is a space. A character wider than `columns` goes on a
+ * line by itself. Empty text has no lines; text made only of line breaks keeps its empty lines.
  * @experimental
  */
 function wrap(text: string, columns: number, ambiguousWidth: number = 1) {
@@ -155,6 +292,7 @@ function wrap(text: string, columns: number, ambiguousWidth: number = 1) {
     let used = 0
     let breakAt = 0
     let breakUsed = 0
+    let previous = ""
     let index = 0
     while (index < paragraph.length) {
       const packed = scan(paragraph, index, ambiguousWidth)
@@ -167,15 +305,22 @@ function wrap(text: string, columns: number, ambiguousWidth: number = 1) {
           line = ""
           used = 0
           breakAt = 0
+          previous = ""
           continue
         }
         line += " "
         used += 1
         breakAt = line.length
         breakUsed = used
+        previous = ""
         continue
       }
       const width = clusterWidth(packed)
+      if (used > 0 && breaksBetween(previous, cluster)) {
+        breakAt = line.length
+        breakUsed = used
+      }
+      previous = cluster
       if (used + width > room && breakAt > 0) {
         lines.push(line.slice(0, breakAt).trimEnd())
         line = line.slice(breakAt)
@@ -221,6 +366,7 @@ function truncate(text: string, columns: number, ellipsis = "…", ambiguousWidt
 }
 
 export {
+  breaksBetween,
   clusterAt,
   clusterEnd,
   clusterWidth,

@@ -37,7 +37,14 @@ import { takeControlledChange } from "../primitive/primitive.ts"
 import { createFrame, type Focusable, type Frame } from "./frame.ts"
 import { defaultGlyphs, type Glyphs, mergeGlyphs } from "./glyphs.ts"
 import { defaultSpacing, mergeSpacing, type Spacing } from "./spacing.ts"
-import { backgroundFrom, defaultTheme, surfaceFor, type Theme } from "./theme.ts"
+import {
+  backgroundFrom,
+  beginDraw,
+  defaultTheme,
+  endDraw,
+  surfaceFor,
+  type Theme,
+} from "./theme.ts"
 
 /**
  * What lets AI agents use an app: `agentServer` from `tui/agent` makes one.
@@ -278,7 +285,12 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     const now = clock()
     frame.delta = frame.generation ? Math.max(0, now - frame.time) : 0
     frame.time = now
-    compose()
+    beginDraw(frame)
+    try {
+      compose()
+    } finally {
+      endDraw()
+    }
     // The props a controlled change made are the frame's now.
     takeControlledChange()
   }

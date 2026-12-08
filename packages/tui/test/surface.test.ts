@@ -412,6 +412,21 @@ test("a surface that appears before the answer is painted when it comes", () => 
   assert.equal(app.cell(1, 1).bg, DARK_SURFACE)
 })
 
+test("a custom view that asks for the surface is drawn when the answer comes", () => {
+  let drawn = 0
+  const view = (frame: Frame) => {
+    drawn++
+    const surface = surfaceOf(frame.theme, frame.tint)
+    text(frame, 0, 0, surface === null ? "plain" : "custom", surface ?? 0)
+  }
+  const app = createTestApp({ columns: 8, rows: 1, colors: "truecolor", view })
+  const before = drawn
+  app.input("\x1b]11;rgb:2828/2c2c/3434\x1b\\")
+  assert.ok(drawn > before, "the answer draws the view")
+  assert.equal(app.screen()[0], "custom")
+  assert.equal(app.cell(0, 0).bg, DARK_SURFACE)
+})
+
 test("an app turns surfaces off, or keeps its own", () => {
   const off = createTestApp({
     ...size,

@@ -185,7 +185,7 @@ function surfaceFor(background: string): StyleInput {
  * row's own style stays over the surface's.
  */
 function resting(frame: Frame, theme: Theme, style: StyleInput, instance: StyleInput | undefined) {
-  const surface = surfaceOf(theme, frame.tint)
+  const surface = surfaceOfTint(theme, frame.tint)
   if (instance?.bg === undefined && (surface !== null || theme.surface === "auto")) {
     // The row's look changes when the terminal says what its background is.
     frame.surfaceUsed = true
@@ -197,7 +197,28 @@ function resting(frame: Frame, theme: Theme, style: StyleInput, instance: StyleI
  * The surface a theme draws raised things on, or null when it has none: its own, or for
  * `"auto"` the tint of the terminal's background, which is `frame.tint`.
  */
+// The frame being drawn, so a view that asks for the surface itself counts as one that uses it.
+let drawing: Frame | null = null
+
+/** @internal */
+function beginDraw(frame: Frame) {
+  drawing = frame
+}
+
+/** @internal */
+function endDraw() {
+  drawing = null
+}
+
 function surfaceOf(theme: Theme, tint: StyleInput | null) {
+  if (drawing !== null) {
+    // The view asked for the surface: the answer changes its look, so it has to be drawn.
+    drawing.surfaceUsed = true
+  }
+  return surfaceOfTint(theme, tint)
+}
+
+function surfaceOfTint(theme: Theme, tint: StyleInput | null) {
   const surface = theme.surface
   if (surface === "auto") {
     return tint
@@ -263,12 +284,15 @@ function mergeThemes(theme: Theme, over: Partial<Theme> | undefined): Theme {
 
 export {
   backgroundFrom,
+  beginDraw,
   classicTheme,
   defaultTheme,
+  endDraw,
   instanceStyle,
   resting,
   surfaceFor,
   surfaceOf,
+  surfaceOfTint,
   mergeStyles,
   mergeThemes,
   type Theme,

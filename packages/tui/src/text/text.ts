@@ -141,9 +141,19 @@ function isCjkLetter(codePoint: number) {
   )
 }
 
-/** Closing punctuation, small kana and marks that cannot start a line. */
+/** Nonstarters: closing punctuation, small kana and marks that cannot start a line. */
 function isClosing(codePoint: number) {
   switch (codePoint) {
+    case 0x0021:
+    case 0x0029:
+    case 0x002c:
+    case 0x002e:
+    case 0x002f:
+    case 0x003a:
+    case 0x003b:
+    case 0x003f:
+    case 0x005d:
+    case 0x007d:
     case 0x3001:
     case 0x3002:
     case 0x3005:
@@ -160,6 +170,11 @@ function isClosing(codePoint: number) {
     case 0x301e:
     case 0x301f:
     case 0x3030:
+    case 0x3031:
+    case 0x3032:
+    case 0x3033:
+    case 0x3034:
+    case 0x3035:
     case 0x303b:
     case 0x303d:
     case 0x3041:
@@ -174,6 +189,8 @@ function isClosing(codePoint: number) {
     case 0x308e:
     case 0x3095:
     case 0x3096:
+    case 0x309b:
+    case 0x309c:
     case 0x309d:
     case 0x309e:
     case 0x30a0:
@@ -215,6 +232,18 @@ function isClosing(codePoint: number) {
     case 0xff63:
     case 0xff64:
     case 0xff65:
+    case 0xff67:
+    case 0xff68:
+    case 0xff69:
+    case 0xff6a:
+    case 0xff6b:
+    case 0xff6c:
+    case 0xff6d:
+    case 0xff6e:
+    case 0xff6f:
+    case 0xff70:
+    case 0xff9e:
+    case 0xff9f:
       return true
     default:
       return false
@@ -224,6 +253,9 @@ function isClosing(codePoint: number) {
 /** Opening brackets and quotes that cannot end a line. */
 function isOpening(codePoint: number) {
   switch (codePoint) {
+    case 0x0028:
+    case 0x005b:
+    case 0x007b:
     case 0x2018:
     case 0x201c:
     case 0x201e:
@@ -248,15 +280,28 @@ function isOpening(codePoint: number) {
   }
 }
 
+/** Glue and word joiners: no-break spaces and word joiners, which join both sides. */
+function isGlue(codePoint: number) {
+  return (
+    codePoint === 0x00a0 || codePoint === 0x202f || codePoint === 0x2060 || codePoint === 0xfeff
+  )
+}
+
 /**
  * Whether a line may break between two characters with no space between them: beside a Chinese
- * or Japanese character, unless that would put closing punctuation or a small kana first, or an
- * opening bracket last. Korean and Latin text break only at spaces.
+ * or Japanese character, unless that would put a nonstarter first or an opening bracket last.
+ * No-break spaces, word joiners and zero width joiners join the characters on both sides. Korean
+ * and Latin text break only at spaces.
  * @internal
  */
 function breaksBetween(before: string, after: string) {
   const first = before.codePointAt(0) ?? 0
+  const last = before.length > 0 ? before.charCodeAt(before.length - 1) : 0
   const next = after.codePointAt(0) ?? 0
+  // UAX #14: LB11 and LB12 keep glue and word joiners whole, and LB8a keeps a joining emoji so.
+  if (isGlue(first) || isGlue(last) || isGlue(next) || last === 0x200d || next === 0x200d) {
+    return false
+  }
   if (!isCjkLetter(first) && !isCjkLetter(next)) {
     return false
   }

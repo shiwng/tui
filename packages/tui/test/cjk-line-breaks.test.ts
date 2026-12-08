@@ -45,3 +45,21 @@ test("Latin and Korean words stay whole", () => {
   assert.deepEqual(wrap("hello world", 8), ["hello", "world"])
   assert.deepEqual(wrap("가나다 라마바사", 10), ["가나다", "라마바사"])
 })
+
+test("halfwidth kana small forms, voiced marks and prolonged marks do not start a row", () => {
+  assert.deepEqual(wrap("ab ｶﾞ", 4), ["ab", "ｶﾞ"])
+  assert.deepEqual(wrap("ab ｱｰ", 4), ["ab", "ｱｰ"])
+  assert.deepEqual(wrap("ab ｱｯ", 4), ["ab", "ｱｯ"])
+})
+
+test("no-break spaces and word joiners keep their text together", () => {
+  assert.deepEqual(wrap("讨论 估值", 6), ["讨", "论 估", "值"])
+  assert.deepEqual(wrap("a 讨⁠论", 4), ["a", "讨⁠论"])
+})
+
+test("ASCII closing punctuation does not start a row beside Chinese text", () => {
+  assert.deepEqual(wrap("a 讨)", 4), ["a", "讨)"])
+  assert.deepEqual(wrap("a 讨,", 4), ["a", "讨,"])
+  assert.deepEqual(wrap("a 讨.", 4), ["a", "讨."])
+  assert.deepEqual(wrap("a (讨", 4), ["a", "(讨"])
+})

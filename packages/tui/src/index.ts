@@ -138,6 +138,14 @@ export {
   type RootFunction,
   type RootProps,
 } from "./primitive/primitive.ts"
+export {
+  createCollection,
+  type CollectionEntry,
+  type CollectionGroup,
+  type CollectionItem,
+  type CollectionRow,
+  type CollectionSeparator,
+} from "./behaviors/collection.ts"
 export { createListNavigation, type ListNavigationOptions } from "./behaviors/list-navigation.ts"
 export {
   createSelection,

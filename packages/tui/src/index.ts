@@ -130,6 +130,7 @@ export {
   type Controllable,
   controllable,
   definePrimitive,
+  type LayerOptions,
   type Part,
   type PartFunction,
   type PartOptions,
@@ -138,7 +139,11 @@ export {
   type RootFunction,
   type RootProps,
 } from "./primitive/primitive.ts"
-export { createListNavigation, type ListNavigationOptions } from "./behaviors/list-navigation.ts"
+export {
+  createListNavigation,
+  type ListNavigationOptions,
+  type NavigationOrientation,
+} from "./behaviors/list-navigation.ts"
 export {
   createSelection,
   type SelectionMode,
@@ -146,7 +151,10 @@ export {
 } from "./behaviors/selection.ts"
 export {
   anchoredOffset,
+  createScroll,
   type ScrollAnchor,
+  type ScrollOptions,
+  type ScrollThumb,
   scrollByKey,
   scrollIntoView,
   wheelOffset,
@@ -156,7 +164,7 @@ export {
   type TextEditingState,
   type TextEditReason,
 } from "./behaviors/text-editing.ts"
-export { createTypeahead } from "./behaviors/typeahead.ts"
+export { createTypeahead, type TypeaheadOptions } from "./behaviors/typeahead.ts"
 export { Dialog, type DialogProps } from "./components/dialog.ts"
 export { Input, type InputProps } from "./components/input.ts"
 export { Listbox, type ListboxItem, type ListboxProps } from "./components/listbox.ts"

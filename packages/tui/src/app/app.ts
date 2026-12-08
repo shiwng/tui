@@ -274,6 +274,15 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
   frame.beginFocusTransaction = beginFocusTransaction
   frame.endFocusTransaction = endFocusTransaction
 
+  // The part that has the pointer, until its button is released or the terminal loses focus.
+  frame.capturePointer = (handler, settings) => {
+    captured = {
+      handler,
+      onCancel: settings?.onCancel,
+      cancelOnEscape: settings?.cancelOnEscape === true,
+    }
+  }
+
   function draw() {
     const now = clock()
     frame.delta = frame.generation ? Math.max(0, now - frame.time) : 0
@@ -292,6 +301,12 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
   let focusHeard: Focusable | null = null
   // The focus saved by each open trap, outermost first.
   const focusStack: string[] = []
+  // The handler a press gave the pointer to, with how that capture ends.
+  let captured: {
+    handler: (key: Key) => boolean
+    onCancel: (() => void) | undefined
+    cancelOnEscape: boolean
+  } | null = null
   // The traps drawn in the frame before.
   let openTraps: string[] = []
 
@@ -800,6 +815,35 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     if (item.name === "reply") {
       // The terminal's background: kept, and passed on for an app that asked for its own use.
       setBackground(backgroundFrom(item.text))
+    }
+    const mouse = item.mouse
+    if (mouse && captured !== null) {
+      const action = mouse.action
+      if (action === "drag" || action === "move" || action === "release") {
+        frame.pointer.x = mouse.x
+        frame.pointer.y = mouse.y
+        const active = captured
+        const handled = active.handler(item)
+        if (action === "release") {
+          captured = null
+        }
+        if (handled) {
+          frame.redraw()
+          return COMPONENT
+        }
+        return UNHANDLED
+      }
+    } else if (!mouse && captured !== null) {
+      if (item.name === "blur") {
+        const cancel = captured.onCancel
+        captured = null
+        cancel?.()
+      } else if (item.name === "escape" && captured.cancelOnEscape) {
+        const cancel = captured.onCancel
+        captured = null
+        cancel?.()
+        return APP
+      }
     }
     if (track(item)) {
       return UNHANDLED

@@ -8,6 +8,64 @@ interface TypeaheadOptions {
   now?: () => number
 }
 
+/** One letter typed again asks for the next item that starts with it. */
+function prefixOf(needle: string) {
+  let repeated = needle.length > 1
+  for (let index = 1; repeated && index < needle.length; index++) {
+    if (needle[index] !== needle[0]) {
+      repeated = false
+    }
+  }
+  return repeated ? needle[0] : needle
+}
+
+/** The value that starts with the query, searching from `current`, or null. */
+function searchValues(
+  values: readonly string[],
+  labelOf: (value: string) => string,
+  current: string,
+  needle: string,
+  isDisabled?: (value: string) => boolean,
+) {
+  const prefix = prefixOf(needle.toLowerCase())
+  const at = values.indexOf(current)
+  const start = Math.max(0, at)
+  // One letter starts after the highlight, so typing it again moves on.
+  const offset = prefix.length === 1 && at >= 0 ? 1 : 0
+  for (let step = 0; step < values.length; step++) {
+    const value = values[(start + offset + step) % values.length]
+    if (isDisabled && isDisabled(value)) {
+      continue
+    }
+    if (labelOf(value).toLowerCase().startsWith(prefix)) {
+      return value
+    }
+  }
+  return null
+}
+/** The index that starts with the query, searching from index `at`, or null. */
+function searchIndex(
+  count: number,
+  labelAt: (index: number) => string,
+  at: number,
+  needle: string,
+  isDisabled?: (index: number) => boolean,
+) {
+  const prefix = prefixOf(needle.toLowerCase())
+  const start = Math.max(0, at)
+  const offset = prefix.length === 1 && at >= 0 ? 1 : 0
+  for (let step = 0; step < count; step++) {
+    const index = (start + offset + step) % count
+    if (isDisabled && isDisabled(index)) {
+      continue
+    }
+    if (labelAt(index).toLowerCase().startsWith(prefix)) {
+      return index
+    }
+  }
+  return null
+}
+
 /**
  * Finds an item by typing the start of its label. Keys typed within `timeout` milliseconds of
  * each other add up; one letter typed again cycles through the items it starts. Items that
@@ -20,16 +78,6 @@ function createTypeahead(options: TypeaheadOptions = {}) {
   let query = ""
   let last = 0
 
-  /** One letter typed again asks for the next item that starts with it. */
-  function prefixOf(needle: string) {
-    let repeated = needle.length > 1
-    for (let index = 1; repeated && index < needle.length; index++) {
-      if (needle[index] !== needle[0]) {
-        repeated = false
-      }
-    }
-    return repeated ? needle[0] : needle
-  }
   /** The query with this key added, or null when the key does not type. */
   function typed(key: Key) {
     if (key.name !== "char" || key.ctrl || key.alt || key.text === " ") {
@@ -40,53 +88,6 @@ function createTypeahead(options: TypeaheadOptions = {}) {
     last = time
     return query
   }
-  /** The value that starts with the query, searching from `current`, or null. */
-  function searchValues(
-    values: readonly string[],
-    labelOf: (value: string) => string,
-    current: string,
-    needle: string,
-    isDisabled?: (value: string) => boolean,
-  ) {
-    const prefix = prefixOf(needle.toLowerCase())
-    const at = values.indexOf(current)
-    const start = Math.max(0, at)
-    // One letter starts after the highlight, so typing it again moves on.
-    const offset = prefix.length === 1 && at >= 0 ? 1 : 0
-    for (let step = 0; step < values.length; step++) {
-      const value = values[(start + offset + step) % values.length]
-      if (isDisabled && isDisabled(value)) {
-        continue
-      }
-      if (labelOf(value).toLowerCase().startsWith(prefix)) {
-        return value
-      }
-    }
-    return null
-  }
-  /** The index that starts with the query, searching from index `at`, or null. */
-  function searchIndex(
-    count: number,
-    labelAt: (index: number) => string,
-    at: number,
-    needle: string,
-    isDisabled?: (index: number) => boolean,
-  ) {
-    const prefix = prefixOf(needle.toLowerCase())
-    const start = Math.max(0, at)
-    const offset = prefix.length === 1 && at >= 0 ? 1 : 0
-    for (let step = 0; step < count; step++) {
-      const index = (start + offset + step) % count
-      if (isDisabled && isDisabled(index)) {
-        continue
-      }
-      if (labelAt(index).toLowerCase().startsWith(prefix)) {
-        return index
-      }
-    }
-    return null
-  }
-
   function find(
     values: readonly string[],
     labelOf: (value: string) => string,

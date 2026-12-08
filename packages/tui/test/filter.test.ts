@@ -139,3 +139,18 @@ test("drawMatches keeps its highlights on the text after a left clip", () => {
   const styles = Array.from(app.frame.cells.styles.subarray(0, 2), (id) => (id === match ? 1 : 0))
   assert.deepEqual(styles, [1, 0], "the first l on screen is highlighted")
 })
+
+test("drawMatches leaves a wide match that straddles the left clip unstyled", () => {
+  let match = 0
+  const app = createTestApp({
+    columns: 10,
+    rows: 1,
+    view: (frame) => {
+      match = frame.styles.style(frame.theme.match)
+      drawMatches(frame, -1, 0, "日a", "日", 0, { x: 0, y: 0, columns: 5, rows: 1 })
+    },
+  })
+  assert.deepEqual(app.screen(), [" a"])
+  const styles = Array.from(app.frame.cells.styles.subarray(0, 2), (id) => (id === match ? 1 : 0))
+  assert.deepEqual(styles, [0, 0], "the skipped character's visible half is not highlighted")
+})

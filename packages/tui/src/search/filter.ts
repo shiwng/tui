@@ -210,6 +210,7 @@ function drawMatches(
   }
   const id = typeof match === "number" ? match : frame.styles.style(match)
   const rowStart = y * cells.columns
+  const origin = Math.max(left, 0)
   // Walks the line as `write` lays it out, column by column, and restyles the matches' cells.
   let column = x
   let index = 0
@@ -222,11 +223,10 @@ function drawMatches(
       next = clusterEnd(packed)
       width = clusterWidth(packed)
     }
-    if (index >= start) {
+    // A cluster that starts before the clip is left out whole by write, so it has no cells here.
+    if (index >= start && column >= origin) {
       for (let cell = column; cell < column + width && cell < end; cell++) {
-        if (cell >= 0 && cell >= left) {
-          cells.styles[rowStart + cell] = id
-        }
+        cells.styles[rowStart + cell] = id
       }
     }
     column += width

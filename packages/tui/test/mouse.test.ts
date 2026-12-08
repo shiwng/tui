@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { createAgent } from "../src/agent/agent.ts"
 import {
   CheckboxGroup,
   createKeyReader,
@@ -359,6 +360,40 @@ test("an agent step can't escape-cancel a capture it doesn't allow", () => {
   app.frame.keysFirstAllowed = (root) => root === "scrub"
   app.press("escape")
   assert.equal(canceled, 1)
+})
+
+test("an agent's blur shortcut can't cancel a denied component's capture", () => {
+  const events: string[] = []
+  let canceled = 0
+  const Scrub = createScrub(events, () => canceled++)
+  const app = createTestApp({
+    mouse: true,
+    columns: 20,
+    rows: 4,
+    view: (frame) => {
+      const [top, bottom] = split(frame.rect, "rows", [1, -1])
+      Input.Root(frame, { id: "allowed" }, (root) => Input.Field(root, top))
+      Scrub.Root(frame, { id: "denied" }, (root) =>
+        Scrub.Content(root, { x: bottom.x + 2, y: bottom.y, columns: 4, rows: 1 }),
+      )
+    },
+  })
+  assert.equal(app.focused(), "allowed/field")
+  app.input(press(2, 1))
+  assert.equal(app.focused(), "denied/content")
+  const agent = createAgent(app, { allow: (action) => action.ref !== "denied" })
+  const blurred = agent.act({
+    steps: [{ ref: "allowed", action: "press", args: ["blur"] }],
+  })
+  assert.equal(blurred.ok, false)
+  assert.equal(blurred.error, 'allowed press: not a key an agent can press: "blur"')
+  const focused = agent.act({
+    steps: [{ ref: "allowed", action: "press", args: ["focus"] }],
+  })
+  assert.equal(focused.error, 'allowed press: not a key an agent can press: "focus"')
+  assert.equal(canceled, 0)
+  app.input(drag(1, 3))
+  assert.deepEqual(events, ["drag 1,3"])
 })
 
 test("losing the terminal's focus cancels a capture", () => {

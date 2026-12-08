@@ -313,6 +313,7 @@ function cases(): Case[] {
   const dialogOpen = dialogApp()
   const dialogClose = dialogApp()
   const dialogFrame = dialogApp()
+  dialogFrame.app.press("enter")
   out.push(
     {
       label: "dialog open",

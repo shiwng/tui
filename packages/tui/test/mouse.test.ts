@@ -24,7 +24,12 @@ const release = (x: number, y: number) => `\x1b[<0;${x + 1};${y + 1}m`
 const wheel = (x: number, y: number, down = true) => `\x1b[<${down ? 65 : 64};${x + 1};${y + 1}M`
 
 /** A part that takes the pointer on a left press, recording every report it gets. */
-function createScrub(events: string[], onCancel?: () => void, cancelOnEscape = false) {
+function createScrub(
+  events: string[],
+  onCancel?: () => void,
+  cancelOnEscape = false,
+  takeDrags = true,
+) {
   return definePrimitive({
     name: "scrub",
     state: () => ({}),
@@ -41,7 +46,7 @@ function createScrub(events: string[], onCancel?: () => void, cancelOnEscape = f
             (dragged) => {
               const at = dragged.mouse
               events.push(at ? `${at.action} ${at.x},${at.y}` : dragged.name)
-              return true
+              return takeDrags
             },
             { onCancel, cancelOnEscape },
           )
@@ -287,6 +292,73 @@ test("Escape cancels a capture before the open dialog or the app sees it", () =>
   assert.equal(open, false)
   assert.equal(canceled, 1)
   assert.deepEqual(events, [])
+})
+
+test("a capture that doesn't take a report falls back to the app's keys", () => {
+  const events: string[] = []
+  const keys: string[] = []
+  const Scrub = createScrub(events, undefined, false, false)
+  const app = createTestApp({
+    mouse: true,
+    columns: 20,
+    rows: 6,
+    view: (frame) =>
+      Scrub.Root(frame, {}, (root) => Scrub.Content(root, { x: 2, y: 2, columns: 4, rows: 1 })),
+    keys: (key) => {
+      if (key.mouse) {
+        keys.push(`${key.mouse.action} ${key.mouse.x},${key.mouse.y}`)
+      }
+      return true
+    },
+  })
+  app.input(press(3, 2))
+  app.input(drag(1, 5))
+  assert.deepEqual(events, ["drag 1,5"])
+  assert.deepEqual(keys, ["drag 1,5"])
+})
+
+test("an agent step can't blur-cancel a capture it doesn't allow", () => {
+  const events: string[] = []
+  let canceled = 0
+  const Scrub = createScrub(events, () => canceled++)
+  const app = createTestApp({
+    mouse: true,
+    columns: 20,
+    rows: 6,
+    view: (frame) =>
+      Scrub.Root(frame, {}, (root) => Scrub.Content(root, { x: 2, y: 2, columns: 4, rows: 1 })),
+  })
+  app.input(press(3, 2))
+  app.frame.keysFirstAllowed = () => false
+  app.input("\x1b[O")
+  assert.equal(canceled, 0)
+  app.input(drag(1, 5))
+  assert.deepEqual(events, ["drag 1,5"])
+  app.frame.keysFirstAllowed = (root) => root === "scrub"
+  app.input("\x1b[O")
+  assert.equal(canceled, 1)
+})
+
+test("an agent step can't escape-cancel a capture it doesn't allow", () => {
+  const events: string[] = []
+  let canceled = 0
+  const Scrub = createScrub(events, () => canceled++, true)
+  const app = createTestApp({
+    mouse: true,
+    columns: 20,
+    rows: 6,
+    view: (frame) =>
+      Scrub.Root(frame, {}, (root) => Scrub.Content(root, { x: 2, y: 2, columns: 4, rows: 1 })),
+  })
+  app.input(press(3, 2))
+  app.frame.keysFirstAllowed = () => false
+  app.press("escape")
+  assert.equal(canceled, 0)
+  app.input(drag(1, 5))
+  assert.deepEqual(events, ["drag 1,5"])
+  app.frame.keysFirstAllowed = (root) => root === "scrub"
+  app.press("escape")
+  assert.equal(canceled, 1)
 })
 
 test("losing the terminal's focus cancels a capture", () => {

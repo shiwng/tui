@@ -280,6 +280,7 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       handler,
       onCancel: settings?.onCancel,
       cancelOnEscape: settings?.cancelOnEscape === true,
+      owner: captureOwner,
     }
   }
 
@@ -301,12 +302,15 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
   let focusHeard: Focusable | null = null
   // The focus saved by each open trap, outermost first.
   const focusStack: string[] = []
-  // The handler a press gave the pointer to, with how that capture ends.
+  // The handler a press gave the pointer to, with how that capture ends and what took it.
   let captured: {
     handler: (key: Key) => boolean
     onCancel: (() => void) | undefined
     cancelOnEscape: boolean
+    owner: string
   } | null = null
+  // The region whose mouse handler is running, so a new capture knows which part took it.
+  let captureOwner = ""
   // The traps drawn in the frame before.
   let openTraps: string[] = []
 
@@ -740,6 +744,18 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     frame.redraw()
   }
 
+  /** A mouse report no part took: to the app's keys, unless an open dialog keeps them out. */
+  function unhandledMouse(item: Key) {
+    if (frame.traps.length > 0) {
+      return UNHANDLED
+    }
+    if (options.keys?.(item, frame)) {
+      frame.redraw()
+      return APP
+    }
+    return UNHANDLED
+  }
+
   /** A mouse key: to the part under it, from the top, then the app's keys. */
   function point(item: Key, mouse: Mouse) {
     frame.pointer.x = mouse.x
@@ -757,16 +773,15 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
         if (region.disabled) {
           continue
         }
-        if (region.wheel?.(item) || region.mouse?.(item)) {
+        captureOwner = region.owner
+        const took = region.wheel?.(item) === true || region.mouse?.(item) === true
+        captureOwner = ""
+        if (took) {
           frame.redraw()
           return COMPONENT
         }
       }
-      if (!trapping && options.keys?.(item, frame)) {
-        frame.redraw()
-        return APP
-      }
-      return UNHANDLED
+      return trapping ? UNHANDLED : unhandledMouse(item)
     }
     for (let index = regions.length - 1; index >= 0; index--) {
       const region = regions[index]
@@ -777,12 +792,20 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       if (click && region.owner && !region.disabled) {
         focus(region.owner, "click")
       }
-      if (!region.disabled && region.mouse?.(item)) {
+      let tookMouse = false
+      if (!region.disabled) {
+        captureOwner = region.owner
+        tookMouse = region.mouse?.(item) === true
+        captureOwner = ""
+      }
+      if (tookMouse) {
         frame.redraw()
         return COMPONENT
       }
       if (click && !region.disabled && (region.owner || region.press)) {
+        captureOwner = region.owner
         region.press?.(item)
+        captureOwner = ""
         frame.redraw()
         return COMPONENT
       }
@@ -804,11 +827,18 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     if (trapping) {
       return UNHANDLED
     }
-    if (options.keys?.(item, frame)) {
-      frame.redraw()
-      return APP
+    return unhandledMouse(item)
+  }
+
+  /** Whether the agent's step allows the component that owns the capture to be changed. */
+  function mayCancelCapture(owner: string) {
+    const allowed = frame.keysFirstAllowed
+    if (!allowed) {
+      return true
     }
-    return UNHANDLED
+    const at = owner.lastIndexOf("/")
+    const root = at < 0 ? owner : owner.slice(0, at)
+    return root !== "" && allowed(root)
   }
 
   function route(item: Key) {
@@ -831,14 +861,18 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
           frame.redraw()
           return COMPONENT
         }
-        return UNHANDLED
+        return unhandledMouse(item)
       }
     } else if (!mouse && captured !== null) {
-      if (item.name === "blur") {
+      if (item.name === "blur" && mayCancelCapture(captured.owner)) {
         const cancel = captured.onCancel
         captured = null
         cancel?.()
-      } else if (item.name === "escape" && captured.cancelOnEscape) {
+      } else if (
+        item.name === "escape" &&
+        captured.cancelOnEscape &&
+        mayCancelCapture(captured.owner)
+      ) {
         const cancel = captured.onCancel
         captured = null
         cancel?.()

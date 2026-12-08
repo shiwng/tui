@@ -334,6 +334,14 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     return false
   }
 
+  /**
+   * Whether an agent step may reach the component that owns a layer handler. The owner travels
+   * with the handler, since a nested layer can carry an ancestor's keys.
+   */
+  function allowedOwner(owner: string) {
+    return !frame.keysFirstAllowed || owner === "" || frame.keysFirstAllowed(owner)
+  }
+
   /** While a modal layer is open, only the parts inside it take the focus, even when it has none. */
   function candidates() {
     return modalOpen() ? frame.focusables.filter((item) => item.trapped) : frame.focusables
@@ -572,6 +580,7 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     frame.owner = ""
     frame.blocked = false
     frame.keysHandler = null
+    frame.keysHandlerOwner = ""
     frame.animating = false
     const before = frame.focused
     options.view(frame)
@@ -598,7 +607,7 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       if (closed.finalFocus) {
         finalTarget = closed.finalFocus
       }
-      if (closed.modal && closed.restoreFocus) {
+      if (closed.restoreFocus) {
         const saved = savedFocus.get(closed.id)
         if (saved !== undefined) {
           restored = saved
@@ -606,8 +615,8 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       }
       savedFocus.delete(closed.id)
     }
-    // A layer that opened remembers what had the focus behind it. The last one that names a part,
-    // or that is modal, chooses where the focus goes.
+    // A layer that opened and takes the focus remembers what had it. The last one that names a
+    // part, or that is modal, chooses where the focus goes.
     let opened: Layer | null = null
     for (let index = 0; index < layers.length; index++) {
       const layer = layers[index]
@@ -624,7 +633,7 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       if (known) {
         continue
       }
-      if (layer.restoreFocus) {
+      if (layer.restoreFocus && (layer.modal || layer.initialFocus)) {
         savedFocus.set(layer.id, before)
       }
       if (layer.initialFocus || layer.modal) {
@@ -803,15 +812,12 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     frame.pointer.y = mouse.y
     const top = topLayer()
     // The top layer hears a press outside it first: closing a menu, or a dialog that opts in.
+    const outsideOwner = top?.onOutsidePressOwner ?? ""
     if (top?.onOutsidePress && mouse.action === "press") {
       const on = top.contains ? top.contains(mouse.x, mouse.y) : inside(top.rect, mouse.x, mouse.y)
-      if (!on) {
-        const allowed =
-          !frame.keysFirstAllowed || top.owner === "" || frame.keysFirstAllowed(top.owner)
-        if (allowed && top.onOutsidePress(item)) {
-          frame.redraw()
-          return COMPONENT
-        }
+      if (!on && allowedOwner(outsideOwner) && top.onOutsidePress(item)) {
+        frame.redraw()
+        return COMPONENT
       }
     }
     const trapping = modalOpen()
@@ -892,15 +898,12 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
     if (item.mouse) {
       return point(item, item.mouse)
     }
-    // The top layer's own keys see every key first, its parts' included. A layer behind it can't
-    // take a key it left.
+    // The top layer's keys see every key first, its parts' included. A layer behind it can't take
+    // a key it left. An agent step is judged by the component that owns the handler, which may be
+    // an ancestor when a nested layer carries its keys.
     const top = topLayer()
-    const allowed =
-      top === null ||
-      !frame.keysFirstAllowed ||
-      top.owner === "" ||
-      frame.keysFirstAllowed(top.owner)
-    if (top?.keysFirst && allowed && top.keysFirst(item)) {
+    const firstOwner = top?.keysFirstOwner ?? ""
+    if (top?.keysFirst && allowedOwner(firstOwner) && top.keysFirst(item)) {
       frame.redraw()
       return APP
     }
@@ -939,13 +942,20 @@ function createLoop(options: AppOptions, columns: number, rows: number, clock: (
       frame.redraw()
       return COMPONENT
     }
-    // The top layer's own keys, such as Escape closing a dialog, belong to a component its agent
-    // step must allow, like its keys-first handler.
-    if (top?.keys && allowed && top.keys(item)) {
+    // The top layer's own keys, such as Escape closing a dialog, belong to the component that owns
+    // them, which its agent step must allow like its keys-first handler.
+    const keysOwner = top?.keysOwner ?? ""
+    if (top?.keys && allowedOwner(keysOwner) && top.keys(item)) {
       frame.redraw()
       return APP
     }
-    if (item.name === "escape" && top?.onEscape && allowed && top.onEscape(item)) {
+    const escapeOwner = top?.onEscapeOwner ?? ""
+    if (
+      item.name === "escape" &&
+      top?.onEscape &&
+      allowedOwner(escapeOwner) &&
+      top.onEscape(item)
+    ) {
       frame.redraw()
       return APP
     }

@@ -41,12 +41,20 @@ interface Layer {
   contains: ((x: number, y: number) => boolean) | null
   /** Its keys, seen before the focused part's, Tab included. */
   keysFirst: ((key: Key) => boolean) | null
+  /** The component that owns `keysFirst`: a layer can carry an ancestor's handler. */
+  keysFirstOwner: string
   /** Its own keys, after the focused part left the key alone. */
   keys: ((key: Key) => boolean) | null
+  /** The component that owns `keys`. */
+  keysOwner: string
   /** Closes it on Escape, after its own keys left the key alone. */
   onEscape: ((key: Key) => boolean) | null
+  /** The component that owns `onEscape`. */
+  onEscapeOwner: string
   /** Handles a press outside it. */
   onOutsidePress: ((key: Key) => boolean) | null
+  /** The component that owns `onOutsidePress`. */
+  onOutsidePressOwner: string
   /** The part or component id to focus when it opens. */
   initialFocus: string
   /** The part or component id to focus when it closes. */
@@ -183,6 +191,8 @@ interface Frame {
   blocked: boolean
   /** @internal The nearest part's keys below the one being drawn. */
   keysHandler: ((key: Key) => boolean) | null
+  /** @internal The component that owns `keysHandler`. */
+  keysHandlerOwner: string
   /** @internal */
   focusables: Focusable[]
   /** @internal */
@@ -264,6 +274,7 @@ function createFrame(
     owner: "",
     blocked: false,
     keysHandler: null,
+    keysHandlerOwner: "",
     focusables: [],
     focused: "",
     serial: serials++,

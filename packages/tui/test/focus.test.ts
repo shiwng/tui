@@ -507,3 +507,42 @@ test("a non-modal layer leaves the keys behind it working and hears a press outs
   assert.equal(dismissed, 1, "a press outside the layer dismisses it")
   assert.equal(opened.menu, false)
 })
+
+interface PopupProps extends RootProps {
+  open?: boolean
+}
+
+test("a non-modal layer that moves the focus gives it back when it closes", () => {
+  const state = { menu: false }
+  const Popup = definePrimitive({
+    name: "popup",
+    state: (_context: PrimitiveContext<PopupProps>) => ({}),
+    api: () => ({}),
+    slots: (slot, Root) => {
+      const Content = slot("content", {
+        trap: { modal: false, initialFocus: "second" },
+        present: (content) => content.props.open === true,
+      })
+      return { Root, Content }
+    },
+  })
+  const app = createTestApp({
+    columns: 20,
+    rows: 3,
+    view: (frame) => {
+      const [editor, second, front] = split(frame.rect, "rows", [1, 1, -1])
+      Input.Root(frame, { id: "editor" }, (root) => Input.Field(root, editor))
+      Input.Root(frame, { id: "second" }, (root) => Input.Field(root, second))
+      Popup.Root(frame, { id: "popup", open: state.menu }, (root) => Popup.Content(root, front))
+    },
+  })
+  assert.equal(app.focused(), "editor/field")
+  state.menu = true
+  app.frame.redraw()
+  app.settle()
+  assert.equal(app.focused(), "second/field", "the layer moved the focus to initialFocus")
+  state.menu = false
+  app.frame.redraw()
+  app.settle()
+  assert.equal(app.focused(), "editor/field", "closing gave the focus back")
+})

@@ -584,6 +584,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
         (typeof options.disabled === "function" && options.disabled(current))
       const blocked = frame.blocked || disabled
       const parentKeys = frame.keysHandler
+      const parentKeysOwner = frame.keysHandlerOwner
       const ownsKeys = own !== undefined || root !== undefined
       if (focusable) {
         const acceptsTab =
@@ -614,9 +615,13 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
           modal,
           contains: settings?.contains ?? null,
           keysFirst: first ? (key: Key) => first(key, current) : null,
+          keysFirstOwner: first ? core.id : "",
           keys: ownsKeys ? keys : parentKeys,
+          keysOwner: ownsKeys ? core.id : parentKeys ? parentKeysOwner : "",
           onEscape: escape ? (key: Key) => escape(key, current) : null,
+          onEscapeOwner: escape ? core.id : "",
           onOutsidePress: outsidePress ? (key: Key) => outsidePress(key, current) : null,
+          onOutsidePressOwner: outsidePress ? core.id : "",
           initialFocus: settings?.initialFocus ?? "",
           finalFocus: settings?.finalFocus ?? "",
           restoreFocus: settings?.restoreFocus !== false,
@@ -654,6 +659,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       const blockedBefore = frame.blocked
       frame.blocked = blocked
       frame.keysHandler = ownsKeys ? keys : parentKeys
+      frame.keysHandlerOwner = ownsKeys ? core.id : parentKeysOwner
       if (options.decorate) {
         current.rect = options.decorate(current)
       }
@@ -664,6 +670,7 @@ function definePrimitive<State, Api, Props extends RootProps, Parts>(definition:
       }
       frame.blocked = blockedBefore
       frame.keysHandler = parentKeys
+      frame.keysHandlerOwner = parentKeysOwner
       frame.owner = owner
       if (modal) {
         frame.trapDepth--

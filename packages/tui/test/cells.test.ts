@@ -47,3 +47,31 @@ test("a box draws its border and title, and gives the inside", () => {
   fill(cells, inside)
   assert.equal(rowText(cells, 1), "│          │")
 })
+
+test("every border style draws its own corners and edges", () => {
+  const expected = {
+    single: ["┌──┐", "│  │", "└──┘"],
+    double: ["╔══╗", "║  ║", "╚══╝"],
+    heavy: ["┏━━┓", "┃  ┃", "┗━━┛"],
+    ascii: ["+--+", "|  |", "+--+"],
+  } as const
+  for (const border of Object.keys(expected) as Array<keyof typeof expected>) {
+    const cells = createCells(4, 3)
+    drawBox(cells, { x: 0, y: 0, columns: 4, rows: 3 }, { border })
+    assert.deepEqual(
+      [0, 1, 2].map((row) => rowText(cells, row)),
+      expected[border],
+      border,
+    )
+  }
+})
+
+test("a long title truncates inside the top edge, and a tiny rect draws nothing", () => {
+  const cells = createCells(10, 1)
+  const inside = drawBox(cells, { x: 0, y: 0, columns: 10, rows: 3 }, { title: "A very long title here" })
+  assert.equal(rowText(cells, 0), "╭ A ver… ╮")
+  assert.deepEqual(inside, { x: 1, y: 1, columns: 8, rows: 1 })
+  const tiny = createCells(3, 3)
+  assert.deepEqual(drawBox(tiny, { x: 0, y: 0, columns: 1, rows: 3 }), { x: 0, y: 0, columns: 0, rows: 0 })
+  assert.equal(rowText(tiny, 0), "   ")
+})
